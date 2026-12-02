@@ -25,6 +25,7 @@ use crate::domain::rental::RentalStatus;
 use crate::domain::sale::SaleStatus;
 use crate::domain::stock::{MovementKind, StockMovement};
 use crate::domain::value_objects::Money;
+use crate::infrastructure::config::AppConfig;
 use crate::infrastructure::database::Database;
 
 use super::format::{parse_int, parse_money, plain_money};
@@ -127,6 +128,7 @@ pub enum StockAction {
 
 pub struct Controller {
     db: Database,
+    config: AppConfig,
     clock: SystemClock,
     categories: Vec<Category>,
     /// Índice 0 representa "sem categoria"; os demais seguem a ordem de `categories`.
@@ -139,8 +141,13 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(db: Database) -> Self {
+        Self::with_config(db, AppConfig::local_default())
+    }
+
+    pub fn with_config(db: Database, config: AppConfig) -> Self {
         Self {
             db,
+            config,
             clock: SystemClock,
             categories: Vec::new(),
             category_ids: vec![None],
@@ -161,7 +168,7 @@ impl Controller {
 
         // ----- Vendas do dia -----
         let sales = Sales::new(&mut self.db, &self.clock)
-            .list(&SaleFilter {
+            .list_summaries(&SaleFilter {
                 from: Some(today),
                 to: Some(today),
                 ..SaleFilter::default()
@@ -171,10 +178,10 @@ impl Controller {
         let mut sales_count = 0usize;
         let mut sold = Money::ZERO;
         let mut received = Money::ZERO;
-        for sale in sales.iter().filter(|sale| sale.status() != SaleStatus::Cancelled) {
-            let summary = Sales::new(&mut self.db, &self.clock)
-                .summary(sale.id())
-                .map_err(msg)?;
+        for summary in sales
+            .iter()
+            .filter(|summary| summary.sale.status() != SaleStatus::Cancelled)
+        {
             sales_count += 1;
             sold = sold.checked_add(summary.total).map_err(msg)?;
             received = received.checked_add(summary.received).map_err(msg)?;
@@ -197,7 +204,7 @@ impl Controller {
 
         // ----- Locações -----
         let rentals = Rentals::new(&mut self.db, &self.clock)
-            .list(&RentalFilter::default())
+            .list_summaries(&RentalFilter::default())
             .map_err(msg)?;
 
         let mut active_rentals = 0usize;
@@ -206,22 +213,19 @@ impl Controller {
         let mut rental_received = Money::ZERO;
         let mut rental_pending = Money::ZERO;
 
-        for rental in &rentals {
-            if rental.status() == RentalStatus::Cancelled {
+        for summary in &rentals {
+            if summary.rental.status() == RentalStatus::Cancelled {
                 continue;
             }
-            let summary = Rentals::new(&mut self.db, &self.clock)
-                .summary(rental.id())
-                .map_err(msg)?;
             rental_received = rental_received.checked_add(summary.received).map_err(msg)?;
             rental_pending = rental_pending.checked_add(summary.balance).map_err(msg)?;
 
-            if rental.status() == RentalStatus::Active {
+            if summary.rental.status() == RentalStatus::Active {
                 active_rentals += 1;
                 if summary.late {
                     late_rentals += 1;
                 }
-                let end = rental.period().end();
+                let end = summary.rental.period().end();
                 if end >= now && end <= now + Duration::hours(24) {
                     returning_soon += 1;
                 }
@@ -231,15 +235,9 @@ impl Controller {
         // Unidades livres agora: soma da disponibilidade de cada item ativo
         // em uma janela de um minuto a partir do momento atual.
         let window_end = now + Duration::minutes(1);
-        let items = Rentals::new(&mut self.db, &self.clock)
-            .list_items(true)
+        let available_units = Rentals::new(&mut self.db, &self.clock)
+            .total_available(now, window_end)
             .map_err(msg)?;
-        let mut available_units = 0i64;
-        for item in &items {
-            available_units += Rentals::new(&mut self.db, &self.clock)
-                .availability(item.id(), now, window_end)
-                .map_err(msg)?;
-        }
 
         // ----- Logística -----
         let panel = Deliveries::new(&mut self.db, &self.clock)
@@ -505,6 +503,15 @@ impl Controller {
             "Produto desativado."
         };
         Ok(text.to_owned())
+    }
+
+    /// Saldo atual do produto (ativo ou inativo), para exibição no formulário de edição.
+    pub fn product_stock(&mut self, product_id: &str) -> Result<String, String> {
+        let id = parse_id(product_id)?;
+        let product = Catalog::new(&mut self.db, &self.clock)
+            .get_product(id)
+            .map_err(msg)?;
+        Ok(product.stock().to_string())
     }
 
     /// Lista de produtos para a tela de estoque (somente ativos).
@@ -894,24 +901,25 @@ impl Controller {
             number: non_empty(number),
             ..SaleFilter::default()
         };
-        let sales = Sales::new(&mut self.db, &self.clock)
-            .list(&filter)
+        let summaries = Sales::new(&mut self.db, &self.clock)
+            .list_summaries(&filter)
             .map_err(msg)?;
 
-        let mut rows = Vec::with_capacity(sales.len());
-        for sale in sales.iter().rev() {
-            let summary = Sales::new(&mut self.db, &self.clock)
-                .summary(sale.id())
-                .map_err(msg)?;
-            rows.push(SaleRow {
-                id: sale.id().to_string().into(),
-                number: sale.number().into(),
-                customer: self.customer_name(sale.customer_id()).into(),
-                status: sale_status_label(sale.status()).into(),
-                total: summary.total.to_string().into(),
-                payment: payment_label(summary.payment_status).into(),
-            });
-        }
+        let rows = summaries
+            .iter()
+            .rev()
+            .map(|summary| {
+                let sale = &summary.sale;
+                SaleRow {
+                    id: sale.id().to_string().into(),
+                    number: sale.number().into(),
+                    customer: self.customer_name(sale.customer_id()).into(),
+                    status: sale_status_label(sale.status()).into(),
+                    total: summary.total.to_string().into(),
+                    payment: payment_label(summary.payment_status).into(),
+                }
+            })
+            .collect();
         Ok(rows)
     }
 
@@ -990,25 +998,26 @@ impl Controller {
     /// Vendas não canceladas com saldo pendente.
     pub fn balance_rows(&mut self) -> Result<Vec<BalanceRow>, String> {
         self.load_lookups()?;
-        let sales = Sales::new(&mut self.db, &self.clock)
-            .list(&SaleFilter::default())
+        let summaries = Sales::new(&mut self.db, &self.clock)
+            .list_summaries(&SaleFilter::default())
             .map_err(msg)?;
 
-        let mut rows = Vec::new();
-        for sale in sales.iter().filter(|sale| sale.status() != SaleStatus::Cancelled) {
-            let summary = Sales::new(&mut self.db, &self.clock)
-                .summary(sale.id())
-                .map_err(msg)?;
-            if summary.balance > Money::ZERO {
-                rows.push(BalanceRow {
+        let rows = summaries
+            .iter()
+            .filter(|summary| {
+                summary.sale.status() != SaleStatus::Cancelled && summary.balance > Money::ZERO
+            })
+            .map(|summary| {
+                let sale = &summary.sale;
+                BalanceRow {
                     id: sale.id().to_string().into(),
                     number: sale.number().into(),
                     customer: self.customer_name(sale.customer_id()).into(),
                     total: summary.total.to_string().into(),
                     balance: summary.balance.to_string().into(),
-                });
-            }
-        }
+                }
+            })
+            .collect();
         Ok(rows)
     }
 

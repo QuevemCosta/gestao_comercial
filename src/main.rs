@@ -43,7 +43,8 @@ fn run(config: &AppConfig) -> anyhow::Result<()> {
 
     run_automatic_backup(&db, config);
 
-    presentation::run(db).map_err(|error| anyhow::anyhow!("falha na interface gráfica: {error}"))?;
+    presentation::run(db, config.clone())
+        .map_err(|error| anyhow::anyhow!("falha na interface gráfica: {error}"))?;
     Ok(())
 }
 

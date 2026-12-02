@@ -72,7 +72,7 @@ impl Controller {
         let kind = ReportKind::from_index(kind_index);
         let table = self.report_table(kind_index, from, to)?;
 
-        let dir = storage_paths().exports;
+        let dir = storage_paths(&self.config).exports;
         fs::create_dir_all(&dir).map_err(msg)?;
         let stamp = self.now().format("%Y%m%d-%H%M%S").to_string();
         let path = dir.join(format!("relatorio-{}-{stamp}.csv", kind.slug()));

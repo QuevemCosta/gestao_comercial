@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::domain::errors::RepositoryError;
 use crate::domain::payment::{Payment, PaymentMethod, PaymentTarget};
 use crate::domain::report_repository::ReportRepository;
+use crate::domain::stock::{MovementKind, PlannedMovement, StockMovement};
 use crate::domain::value_objects::Money;
 
 use super::database::SqliteUnitOfWork;
@@ -36,6 +37,52 @@ impl ReportRepository for SqliteUnitOfWork<'_> {
             .map_err(map_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_error)
     }
+
+    fn stock_movements_between(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> Result<Vec<StockMovement>, RepositoryError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, product_id, kind, quantity_delta, balance_after, reason, \
+                 reverses_movement_id, occurred_at \
+                 FROM stock_movements \
+                 WHERE occurred_at >= ?1 AND occurred_at < ?2 \
+                 ORDER BY occurred_at DESC, id DESC",
+            )
+            .map_err(map_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    from.format(DATE_FORMAT).to_string(),
+                    to.format(DATE_FORMAT).to_string()
+                ],
+                row_to_movement,
+            )
+            .map_err(map_error)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_error)
+    }
+}
+
+fn row_to_movement(row: &Row) -> rusqlite::Result<StockMovement> {
+    let kind_raw: String = row.get("kind")?;
+    let kind = MovementKind::parse(&kind_raw).ok_or_else(|| invalid_value("kind", &kind_raw))?;
+    let reverses: Option<String> = row.get("reverses_movement_id")?;
+
+    Ok(StockMovement::restore(
+        parse_uuid(&row.get::<_, String>("id")?)?,
+        parse_uuid(&row.get::<_, String>("product_id")?)?,
+        PlannedMovement {
+            kind,
+            delta: row.get("quantity_delta")?,
+            balance_after: row.get("balance_after")?,
+        },
+        row.get("reason")?,
+        reverses.as_deref().map(parse_uuid).transpose()?,
+        parse_dt(&row.get::<_, String>("occurred_at")?)?,
+    ))
 }
 
 fn row_to_payment(row: &Row) -> rusqlite::Result<Payment> {

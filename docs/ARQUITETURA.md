@@ -29,7 +29,7 @@ flowchart TD
 | **Infrastructure** | `src/infrastructure/` | Implementação SQLite dos repositórios, `Database`, `SqliteUnitOfWork`, migrações, backup, config e logs | Implementa os traits definidos em `domain` e `application` |
 | **Presentation** | `src/presentation/` e `ui/` | Janela Slint, componentes visuais, parse/formatação de campos e `Controller` | Sem regras de negócio nem SQL |
 
-> **Nota sobre o acoplamento `presentation → infrastructure`**: `Controller` mantém uma instância de `Database` e os módulos `controller/settings.rs` e `controller/reports.rs` acessam `infrastructure::backup` e `infrastructure::config::AppConfig` para backup, restauração e diretório de exportações.
+> **Nota sobre o acoplamento `presentation → infrastructure`**: `Controller` recebe `Database` e `AppConfig` por injeção (`Controller::with_config` via `presentation::run`), evitando depender de caminhos globais fixos. Os módulos `controller/settings.rs` e `controller/reports.rs` utilizam essa configuração para backup, restauração e diretório de exportações.
 
 ---
 
@@ -174,7 +174,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 ## 6. Camada de Apresentação (`src/presentation/` e `ui/app.slint`)
 
 - `ui/app.slint`: define structs compartilhadas, tema (`global Theme`), componentes reutilizáveis (`Card`, `StatCard`, `HelpLabel` com tooltip, `ActionButton`, `TabBar`, etc.) e `MainWindow` com navegação lateral de 14 telas.
-- `src/presentation/app.rs`: conecta os callbacks de `MainWindow` ao `Controller` compartilhado via `Rc<RefCell<Controller>>` e gerencia transições de abas e recarga de listas (`refresh_all`).
+- `src/presentation/app.rs`: conecta os callbacks de `MainWindow` ao `Controller` compartilhado via `Rc<RefCell<Controller>>` e gerencia transições de abas e recarga seletiva apenas da tela ativa (`refresh_page`).
 - `src/presentation/controller.rs`, `controller/logistics.rs`, `controller/reports.rs`, `controller/settings.rs`: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
 - `src/presentation/format.rs`: conversão monetária resiliente (`12,50`, `R$ 1.234,56`, `7`, `1.50`) e inteiros.
 
@@ -185,21 +185,20 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 As regras de negócio, casos de uso, persistência SQLite e controladores de tela são testados sem iniciar a janela gráfica, utilizando `Database::open_in_memory()` e implementações de `Clock` fixo ou móvel:
 
 - **Testes unitários em `src/` (65 testes)**: `Money`, `TaxId`, `normalize_phone`, `search_key`, `Product`, `StockOperation`, `Customer`, `Order`, `Sale`, `Payment`, `RentalItem`, `Rental`, `Delivery`, `migrations` e `format`.
-- **Testes de integração em `tests/` (120 testes em 10 suítes)**:
+- **Testes de integração em `tests/` (122 testes em 10 suítes)**:
   - `foundation.rs` (8): pragmas, WAL, migrações idempotentes, versão futura, rollback/commit.
   - `inventory.rs` (19): categorias, produtos, busca sem acento, escape de wildcards `LIKE`, estoque, triggers de imutabilidade e controle otimista de saldo.
   - `commercial.rs` (18): clientes, validações de documento/endereço e ciclo completo de pedidos.
   - `sales.rs` (14): confirmação atômica, numeração anual, cancelamento com estorno, pagamentos parciais/integrais e imutabilidade no banco.
   - `rentals.rs` (13): capacidade simultânea, períodos adjacentes, atrasos bloqueando disponibilidade, devoluções/danos/perdas, baixas auditadas e pagamentos.
   - `deliveries.rs` (15): entregadores, máquina de estados, agendas, painel, histórico imutável e bloqueio/cascata no cancelamento de vendas.
-  - `presentation.rs` (6), `commercial_screens.rs` (5), `logistics_screens.rs` (4): fluxos completos pelo `Controller`.
-  - `reports_settings.rs` (18): geração dos relatórios, validação de períodos, exportação CSV, backup, ordenação cronológica mista, validação de corrupção e round-trip de restauração.
+  - `presentation.rs` (7), `commercial_screens.rs` (5), `logistics_screens.rs` (4): fluxos completos pelo `Controller` (incluindo exibição de saldo para produtos inativos e 15 indicadores do painel).
+  - `reports_settings.rs` (19): geração dos relatórios, validação de períodos, exportação CSV, injeção de `AppConfig`, backup, ordenação cronológica mista, validação de corrupção e round-trip de restauração.
 
 ---
 
 ## 8. Decisões e Pontos de Atenção Arquiteturais
 
-1. **Performance em grande escala**: alguns relatórios, o dashboard e a rotina `refresh_all` executam consultas repetidas (padrão N+1 e recarga global de todas as telas a cada ação). Para o porte alvo (pequena empresa local em SQLite), o impacto é baixo, mas o crescimento da base recomenda carregar apenas a página ativa e consolidar consultas agregadas em SQL.
+1. **Consultas e atualização da interface**: a recarga de telas é restrita à página ativa (`refresh_page`), e pontos críticos utilizam consultas em lote em uma única unidade de trabalho (`Sales::list_summaries`, `Rentals::list_summaries`, `Rentals::total_available`, `DeliveryRepository::active_assignments` e `ReportRepository::stock_movements_between`). Em bases muito extensas, consultas SQL agregadas e paginação nas listagens podem trazer ganhos adicionais.
 2. **Modularização da UI**: `ui/app.slint` e `src/presentation/app.rs` concentram todas as telas em dois arquivos extensos; à medida que novas telas forem adicionadas, recomenda-se extrair `ui/components/` e `ui/views/`.
-3. **Injeção de `AppConfig` no `Controller`**: hoje `controller/settings.rs` e `controller/reports.rs` consultam `AppConfig::local_default()` diretamente; injetar `AppConfig` no `Controller` aumentará o isolamento dos testes de configurações e exportação.
-4. **Expansão futura**: como `domain` e `application` não dependem da UI, a exposição futura via API REST, interface web ou autenticação pode reutilizar integralmente os casos de uso e o `Transactor`, trocando ou complementando apenas a camada `presentation` e, se necessário, a implementação de persistência.
+3. **Expansão futura**: como `domain` e `application` não dependem da UI, a exposição futura via API REST, interface web ou autenticação pode reutilizar integralmente os casos de uso e o `Transactor`, trocando ou complementando apenas a camada `presentation` e, se necessário, a implementação de persistência.

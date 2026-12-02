@@ -283,25 +283,26 @@ impl Controller {
     // ----- Locações -----
 
     pub fn rental_rows(&mut self) -> Result<Vec<RentalRow>, String> {
-        let rentals = Rentals::new(&mut self.db, &self.clock)
-            .list(&RentalFilter::default())
+        let summaries = Rentals::new(&mut self.db, &self.clock)
+            .list_summaries(&RentalFilter::default())
             .map_err(msg)?;
-        let mut rows = Vec::with_capacity(rentals.len());
-        for rental in rentals.iter().rev() {
-            let summary = Rentals::new(&mut self.db, &self.clock)
-                .summary(rental.id())
-                .map_err(msg)?;
-            let period = rental.period();
-            rows.push(RentalRow {
-                id: rental.id().to_string().into(),
-                number: rental.number().into(),
-                customer: self.customer_name(rental.customer_id()).into(),
-                status: rental_status_text(rental.status(), summary.late).into(),
-                period: format!("{} → {}", fmt_dt(period.start()), fmt_dt(period.end())).into(),
-                total: summary.total.to_string().into(),
-                balance: summary.balance.to_string().into(),
-            });
-        }
+        let rows = summaries
+            .iter()
+            .rev()
+            .map(|summary| {
+                let rental = &summary.rental;
+                let period = rental.period();
+                RentalRow {
+                    id: rental.id().to_string().into(),
+                    number: rental.number().into(),
+                    customer: self.customer_name(rental.customer_id()).into(),
+                    status: rental_status_text(rental.status(), summary.late).into(),
+                    period: format!("{} → {}", fmt_dt(period.start()), fmt_dt(period.end())).into(),
+                    total: summary.total.to_string().into(),
+                    balance: summary.balance.to_string().into(),
+                }
+            })
+            .collect();
         Ok(rows)
     }
 
@@ -661,30 +662,32 @@ impl Controller {
         let deliverers = Deliveries::new(&mut self.db, &self.clock)
             .list_deliverers(false)
             .map_err(msg)?;
+        let active_assignments = Deliveries::new(&mut self.db, &self.clock)
+            .active_assignments()
+            .map_err(msg)?;
 
-        let mut rows = Vec::with_capacity(deliveries.len());
-        for delivery in &deliveries {
-            let history = Deliveries::new(&mut self.db, &self.clock)
-                .history(delivery.id())
-                .map_err(msg)?;
-            let deliverer = match history.assignments.iter().find(|a| a.is_active()) {
-                Some(assignment) => deliverer_name(&deliverers, assignment.deliverer_id()),
-                None if delivery.is_closed() => "—".to_owned(),
-                None => "aguardando entregador".to_owned(),
-            };
-            rows.push(DeliveryRow {
-                id: delivery.id().to_string().into(),
-                schedule: delivery
-                    .scheduled_for()
-                    .map(fmt_dt)
-                    .unwrap_or_else(|| "sem data".to_owned())
-                    .into(),
-                customer: self.customer_name(delivery.customer_id()).into(),
-                status: delivery_status_text(delivery.status()).into(),
-                deliverer: deliverer.into(),
-                fee: delivery.fee().to_string().into(),
-            });
-        }
+        let rows = deliveries
+            .iter()
+            .map(|delivery| {
+                let deliverer = match active_assignments.get(&delivery.id()) {
+                    Some(&deliverer_id) => deliverer_name(&deliverers, deliverer_id),
+                    None if delivery.is_closed() => "—".to_owned(),
+                    None => "aguardando entregador".to_owned(),
+                };
+                DeliveryRow {
+                    id: delivery.id().to_string().into(),
+                    schedule: delivery
+                        .scheduled_for()
+                        .map(fmt_dt)
+                        .unwrap_or_else(|| "sem data".to_owned())
+                        .into(),
+                    customer: self.customer_name(delivery.customer_id()).into(),
+                    status: delivery_status_text(delivery.status()).into(),
+                    deliverer: deliverer.into(),
+                    fee: delivery.fee().to_string().into(),
+                }
+            })
+            .collect();
         Ok(rows)
     }
 

@@ -7,6 +7,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 use gestao_comercial::application::reports::ReportTable;
 use gestao_comercial::infrastructure::backup;
+use gestao_comercial::infrastructure::config::AppConfig;
 use gestao_comercial::infrastructure::database::Database;
 use gestao_comercial::infrastructure::migrations::CURRENT_VERSION;
 use gestao_comercial::presentation::controller::reports::to_csv;
@@ -396,6 +397,31 @@ fn manual_and_automatic_backups_are_ordered_chronologically() -> TestResult {
             "auto-20261115-080000.db",
         ]
     );
+
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn controller_uses_injected_config_for_settings_and_exports() -> TestResult {
+    let dir = temp_dir("injected_config");
+    let config = AppConfig {
+        database_path: dir.join("gestao.db"),
+        log_dir: dir.join("logs"),
+    };
+    let mut c = Controller::with_config(Database::open_in_memory()?, config);
+
+    let view = c.settings_view()?;
+    assert_eq!(view.data_folder, dir.display().to_string());
+    assert_eq!(view.database_file, dir.join("gestao.db").display().to_string());
+    assert_eq!(view.backups_folder, dir.join("backups").display().to_string());
+    assert_eq!(view.exports_folder, dir.join("exportacoes").display().to_string());
+
+    let message = c.export_report(REVENUE, "", "")?;
+    let exports_dir = dir.join("exportacoes");
+    assert!(message.contains(&exports_dir.display().to_string()));
+    let exported_count = fs::read_dir(&exports_dir)?.count();
+    assert_eq!(exported_count, 1);
 
     fs::remove_dir_all(&dir)?;
     Ok(())

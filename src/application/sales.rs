@@ -173,20 +173,20 @@ impl<S: Transactor> Sales<'_, S> {
         let sale = require_sale(&*uow, sale_id)?;
         let payments = uow.payments_for_sale(sale_id)?;
         uow.commit()?;
+        build_summary(sale, payments)
+    }
 
-        let received = sum_received(&payments)?;
-        let total = sale.total()?;
-        let balance = total.checked_sub(received)?;
-        let payment_status = sale.payment_status(received)?;
-
-        Ok(SaleSummary {
-            sale,
-            total,
-            received,
-            balance,
-            payment_status,
-            payments,
-        })
+    /// Lista vendas já com os resumos financeiros, em uma única unidade de trabalho.
+    pub fn list_summaries(&mut self, filter: &SaleFilter) -> Result<Vec<SaleSummary>, AppError> {
+        let uow = self.store.begin()?;
+        let sales = uow.search_sales(filter)?;
+        let mut summaries = Vec::with_capacity(sales.len());
+        for sale in sales {
+            let payments = uow.payments_for_sale(sale.id())?;
+            summaries.push(build_summary(sale, payments)?);
+        }
+        uow.commit()?;
+        Ok(summaries)
     }
 
     pub fn get(&mut self, sale_id: Uuid) -> Result<Sale, AppError> {
@@ -207,6 +207,22 @@ impl<S: Transactor> Sales<'_, S> {
 fn require_sale(uow: &dyn UnitOfWork, id: Uuid) -> Result<Sale, AppError> {
     uow.find_sale(id)?
         .ok_or(AppError::NotFound("venda"))
+}
+
+fn build_summary(sale: Sale, payments: Vec<Payment>) -> Result<SaleSummary, AppError> {
+    let received = sum_received(&payments)?;
+    let total = sale.total()?;
+    let balance = total.checked_sub(received)?;
+    let payment_status = sale.payment_status(received)?;
+
+    Ok(SaleSummary {
+        sale,
+        total,
+        received,
+        balance,
+        payment_status,
+        payments,
+    })
 }
 
 fn sum_received(payments: &[Payment]) -> Result<Money, DomainError> {

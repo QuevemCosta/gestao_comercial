@@ -9,16 +9,14 @@ use crate::infrastructure::config::AppConfig;
 
 use super::{msg, Controller};
 
-/// Caminhos de armazenamento. Derivados da configuração local; a Etapa 9 os move
-/// para a pasta de dados do usuário.
+/// Caminhos de armazenamento derivados da configuração ativa da aplicação.
 pub struct StoragePaths {
     pub database: PathBuf,
     pub backups: PathBuf,
     pub exports: PathBuf,
 }
 
-pub fn storage_paths() -> StoragePaths {
-    let config = AppConfig::local_default();
+pub fn storage_paths(config: &AppConfig) -> StoragePaths {
     let base = config
         .database_path
         .parent()
@@ -26,9 +24,9 @@ pub fn storage_paths() -> StoragePaths {
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     StoragePaths {
-        backups: base.join("backups"),
+        backups: config.backup_dir(),
         exports: base.join("exportacoes"),
-        database: config.database_path,
+        database: config.database_path.clone(),
     }
 }
 
@@ -43,7 +41,7 @@ pub struct SettingsView {
 
 impl Controller {
     pub fn settings_view(&mut self) -> Result<SettingsView, String> {
-        let paths = storage_paths();
+        let paths = storage_paths(&self.config);
         let backups = backup::list_backups(&paths.backups).map_err(msg)?;
         let data_folder = paths
             .database
@@ -65,7 +63,7 @@ impl Controller {
     }
 
     pub fn create_backup(&mut self) -> Result<String, String> {
-        let paths = storage_paths();
+        let paths = storage_paths(&self.config);
         let now = self.now();
         let path = backup::create_backup(self.db.connection(), &paths.backups, now).map_err(msg)?;
         Ok(format!("Backup criado: {}", path.display()))
@@ -76,7 +74,7 @@ impl Controller {
         if !confirmed {
             return Err("marque a confirmação antes de restaurar um backup".to_owned());
         }
-        let paths = storage_paths();
+        let paths = storage_paths(&self.config);
         let backups = backup::list_backups(&paths.backups).map_err(msg)?;
         let chosen = usize::try_from(backup_index)
             .ok()

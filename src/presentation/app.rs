@@ -10,6 +10,7 @@ use std::rc::Rc;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::application::reports::ReportTable;
+use crate::infrastructure::config::AppConfig;
 use crate::infrastructure::database::Database;
 
 use super::controller::logistics::{
@@ -23,10 +24,11 @@ use super::controller::{
 use super::{DraftLineRow, MainWindow};
 
 /// Abre a janela principal e executa o laço de eventos até ela ser fechada.
-pub fn run(db: Database) -> Result<(), slint::PlatformError> {
+pub fn run(db: Database, config: AppConfig) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
-    let controller = Rc::new(RefCell::new(Controller::new(db)));
+    let controller = Rc::new(RefCell::new(Controller::with_config(db, config)));
 
+    ui.set_report_kind_options(model(report_kind_options()));
     refresh_or_report(&ui, &controller);
 
     wire_navigation(&ui, &controller);
@@ -92,7 +94,8 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match outcome {
             Ok(form) => {
                 fill_product_form(&ui, &form);
-                ui.set_product_stock(product_stock(&c, id.as_str()).into());
+                let stock = c.borrow_mut().product_stock(id.as_str()).unwrap_or_default();
+                ui.set_product_stock(stock.into());
                 ui.set_product_tab(1);
                 show_message(&ui, "", false);
             }
@@ -963,113 +966,141 @@ fn stock_action(ui: &MainWindow, controller: &RefCell<Controller>, action: Stock
     report(ui, controller, outcome);
 }
 
-/// Recarrega os dados exibidos a partir do controlador.
+/// Recarrega apenas os dados da tela ativa a partir do controlador.
 /// Campos de formulário em edição não são sobrescritos: só listas e estados derivados.
-fn refresh_all(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(), String> {
+fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(), String> {
     let mut c = controller.borrow_mut();
+    let page = ui.get_page();
 
-    c.load_categories()?;
-    c.load_lookups()?;
-    ui.set_category_options(model(c.category_options()));
-    ui.set_categories(model(c.category_rows()));
-    ui.set_customer_options(model(c.customer_options()));
-    ui.set_product_options(model(c.product_options()));
+    match page.as_str() {
+        "dashboard" => {
+            ui.set_dash_cards(model(c.dashboard()?));
+        }
+        "products" => {
+            c.load_categories()?;
+            ui.set_category_options(model(c.category_options()));
 
-    ui.set_dash_cards(model(c.dashboard()?));
+            let search = ui.get_product_search();
+            ui.set_products(model(c.product_rows(search.as_str())?));
 
-    let search = ui.get_product_search();
-    ui.set_products(model(c.product_rows(search.as_str())?));
+            let product_id = ui.get_product_id();
+            if !product_id.is_empty() {
+                ui.set_product_stock(c.product_stock(product_id.as_str())?.into());
+            }
+        }
+        "categories" => {
+            c.load_categories()?;
+            ui.set_category_options(model(c.category_options()));
+            ui.set_categories(model(c.category_rows()));
+        }
+        "stock" => {
+            c.load_categories()?;
+            ui.set_stock_items(model(c.stock_items()?));
+            ui.set_stock_alert(c.stock_alert_text()?.into());
 
-    ui.set_stock_items(model(c.stock_items()?));
-    ui.set_stock_alert(c.stock_alert_text()?.into());
+            let selected = ui.get_stock_selected_id();
+            if !selected.is_empty() {
+                ui.set_movements(model(c.stock_movements(selected.as_str())?));
+            }
+        }
+        "customers" => {
+            let customer_search = ui.get_customer_search();
+            ui.set_customers(model(c.customer_rows(customer_search.as_str())?));
+        }
+        "orders" => {
+            c.load_lookups()?;
+            ui.set_customer_options(model(c.customer_options()));
+            ui.set_product_options(model(c.product_options()));
+            ui.set_orders(model(c.order_rows()?));
 
-    let selected = ui.get_stock_selected_id();
-    if !selected.is_empty() {
-        ui.set_movements(model(c.stock_movements(selected.as_str())?));
+            let order_id = ui.get_order_id();
+            if !order_id.is_empty() {
+                let view = c.load_order(order_id.as_str())?;
+                set_order_state(ui, &view);
+            }
+        }
+        "sales" => {
+            let number = ui.get_sale_search();
+            ui.set_sales(model(c.sale_rows(number.as_str())?));
+
+            let sale_id = ui.get_sale_id();
+            if !sale_id.is_empty() {
+                let view = c.load_sale(sale_id.as_str())?;
+                set_sale_state(ui, &view);
+            }
+        }
+        "payments" => {
+            ui.set_balances(model(c.balance_rows()?));
+
+            let pay_id = ui.get_pay_sale_id();
+            if !pay_id.is_empty() {
+                let view = c.load_payment_view(pay_id.as_str())?;
+                set_pay_state(ui, &view);
+            }
+        }
+        "rental-items" => {
+            ui.set_rental_items(model(c.rental_item_rows()?));
+        }
+        "rentals" => {
+            c.load_lookups()?;
+            ui.set_customer_options(model(c.customer_options()));
+            ui.set_rental_item_options(model(c.rental_item_options()?));
+            ui.set_rentals(model(c.rental_rows()?));
+
+            let rental_id = ui.get_rental_id();
+            if !rental_id.is_empty() {
+                let view = c.load_rental(rental_id.as_str())?;
+                set_rental_view(ui, &view);
+            }
+        }
+        "deliverers" => {
+            ui.set_deliverers(model(c.deliverer_rows()?));
+        }
+        "deliveries" => {
+            c.load_lookups()?;
+            ui.set_deliverer_options(model(c.deliverer_options()?));
+            ui.set_delivery_order_options(model(c.delivery_order_options()?));
+            ui.set_delivery_panel(model(c.delivery_panel_cards()?));
+
+            let view_index = ui.get_delivery_view_index();
+            let date = ui.get_delivery_date();
+            ui.set_deliveries(model(c.delivery_rows(view_index, date.as_str())?));
+
+            let delivery_id = ui.get_delivery_id();
+            if !delivery_id.is_empty() {
+                let view = c.load_delivery(delivery_id.as_str())?;
+                set_delivery_view(ui, &view);
+            }
+        }
+        "reports" => {
+            ui.set_report_kind_options(model(report_kind_options()));
+        }
+        "settings" => {
+            let settings = c.settings_view()?;
+            ui.set_settings_data_folder(settings.data_folder.as_str().into());
+            ui.set_settings_database_file(settings.database_file.as_str().into());
+            ui.set_settings_backups_folder(settings.backups_folder.as_str().into());
+            ui.set_settings_exports_folder(settings.exports_folder.as_str().into());
+            ui.set_settings_schema_version(settings.schema_version.as_str().into());
+            ui.set_settings_backups(model(settings.backup_options));
+        }
+        _ => {}
     }
-
-    let product_id = ui.get_product_id();
-    if !product_id.is_empty() {
-        let stock = c
-            .stock_items()?
-            .into_iter()
-            .find(|row| row.id == product_id)
-            .map(|row| row.stock.as_str().to_owned())
-            .unwrap_or_default();
-        ui.set_product_stock(stock.into());
-    }
-
-    let customer_search = ui.get_customer_search();
-    ui.set_customers(model(c.customer_rows(customer_search.as_str())?));
-
-    ui.set_orders(model(c.order_rows()?));
-    let order_id = ui.get_order_id();
-    if !order_id.is_empty() {
-        let view = c.load_order(order_id.as_str())?;
-        set_order_state(ui, &view);
-    }
-
-    let number = ui.get_sale_search();
-    ui.set_sales(model(c.sale_rows(number.as_str())?));
-    let sale_id = ui.get_sale_id();
-    if !sale_id.is_empty() {
-        let view = c.load_sale(sale_id.as_str())?;
-        set_sale_state(ui, &view);
-    }
-
-    ui.set_balances(model(c.balance_rows()?));
-    let pay_id = ui.get_pay_sale_id();
-    if !pay_id.is_empty() {
-        let view = c.load_payment_view(pay_id.as_str())?;
-        set_pay_state(ui, &view);
-    }
-
-    ui.set_rental_items(model(c.rental_item_rows()?));
-    ui.set_rental_item_options(model(c.rental_item_options()?));
-    ui.set_rentals(model(c.rental_rows()?));
-    let rental_id = ui.get_rental_id();
-    if !rental_id.is_empty() {
-        let view = c.load_rental(rental_id.as_str())?;
-        set_rental_view(ui, &view);
-    }
-
-    ui.set_deliverers(model(c.deliverer_rows()?));
-    ui.set_deliverer_options(model(c.deliverer_options()?));
-    ui.set_delivery_order_options(model(c.delivery_order_options()?));
-    ui.set_delivery_panel(model(c.delivery_panel_cards()?));
-    let view_index = ui.get_delivery_view_index();
-    let date = ui.get_delivery_date();
-    ui.set_deliveries(model(c.delivery_rows(view_index, date.as_str())?));
-    let delivery_id = ui.get_delivery_id();
-    if !delivery_id.is_empty() {
-        let view = c.load_delivery(delivery_id.as_str())?;
-        set_delivery_view(ui, &view);
-    }
-
-    ui.set_report_kind_options(model(report_kind_options()));
-
-    let settings = c.settings_view()?;
-    ui.set_settings_data_folder(settings.data_folder.as_str().into());
-    ui.set_settings_database_file(settings.database_file.as_str().into());
-    ui.set_settings_backups_folder(settings.backups_folder.as_str().into());
-    ui.set_settings_exports_folder(settings.exports_folder.as_str().into());
-    ui.set_settings_schema_version(settings.schema_version.as_str().into());
-    ui.set_settings_backups(model(settings.backup_options));
 
     Ok(())
 }
 
 fn refresh_or_report(ui: &MainWindow, controller: &RefCell<Controller>) {
-    match refresh_all(ui, controller) {
+    match refresh_page(ui, controller) {
         Ok(()) => show_message(ui, "", false),
         Err(error) => show_message(ui, &error, true),
     }
 }
 
-/// Exibe o resultado de uma ação e, se ela deu certo, recarrega os dados.
+/// Exibe o resultado de uma ação e, se ela deu certo, recarrega os dados da tela ativa.
 fn report(ui: &MainWindow, controller: &RefCell<Controller>, outcome: Result<String, String>) {
     match outcome {
-        Ok(text) => match refresh_all(ui, controller) {
+        Ok(text) => match refresh_page(ui, controller) {
             Ok(()) => show_message(ui, &text, false),
             Err(error) => show_message(ui, &error, true),
         },
@@ -1127,15 +1158,6 @@ fn apply_table(ui: &MainWindow, table: &ReportTable) {
     ui.set_report_summary(table.summary.as_str().into());
     ui.set_report_header(model(vec![report_row(&table.headers)]));
     ui.set_report_rows(model(table.rows.iter().map(|row| report_row(row)).collect()));
-}
-
-/// Saldo atual do produto, lido da lista de estoque. Vazio se não encontrado.
-fn product_stock(controller: &RefCell<Controller>, id: &str) -> String {
-    let rows = controller.borrow_mut().stock_items().unwrap_or_default();
-    rows.into_iter()
-        .find(|row| row.id.as_str() == id)
-        .map(|row| row.stock.as_str().to_owned())
-        .unwrap_or_default()
 }
 
 // ---------- Produtos e categorias ----------

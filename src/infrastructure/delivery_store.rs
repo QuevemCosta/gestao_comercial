@@ -278,6 +278,15 @@ impl DeliveryRepository for SqliteUnitOfWork<'_> {
             .map_err(map_error)
     }
 
+    fn active_assignments(&self) -> Result<Vec<DeliveryAssignment>, RepositoryError> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare(&format!("{SELECT_ASSIGNMENT} WHERE unassigned_at IS NULL"))
+            .map_err(map_error)?;
+        let rows = stmt.query_map([], row_to_assignment).map_err(map_error)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_error)
+    }
+
     fn delivery_history(&self, delivery_id: Uuid) -> Result<DeliveryHistory, RepositoryError> {
         let conn = self.conn();
         let key = delivery_id.to_string();

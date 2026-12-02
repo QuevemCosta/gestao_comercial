@@ -185,6 +185,8 @@ pub trait DeliveryRepository {
     /// Usado para encerrar uma atribuição.
     fn update_assignment(&mut self, assignment: &DeliveryAssignment) -> Result<(), RepositoryError>;
     fn active_assignment(&self, delivery_id: Uuid) -> Result<Option<DeliveryAssignment>, RepositoryError>;
+    /// Todas as atribuições ativas, em uma única consulta.
+    fn active_assignments(&self) -> Result<Vec<DeliveryAssignment>, RepositoryError>;
     fn delivery_history(&self, delivery_id: Uuid) -> Result<DeliveryHistory, RepositoryError>;
     /// Leitura entre agregados: situação da venda gerada a partir do pedido.
     fn sale_status_for_order(&self, order_id: Uuid) -> Result<Option<SaleStatus>, RepositoryError>;

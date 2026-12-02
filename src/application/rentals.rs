@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{Datelike, NaiveDateTime};
 use uuid::Uuid;
 
@@ -141,6 +143,34 @@ impl<S: Transactor> Rentals<'_, S> {
         let commitments = commitments_for_item(&*uow, item_id, now)?;
         uow.commit()?;
         Ok(available_for(item.total_quantity(), &commitments, &period))
+    }
+
+    /// Soma das unidades disponíveis de todos os itens ativos no período, em uma única unidade de trabalho.
+    pub fn total_available(&mut self, start: NaiveDateTime, end: NaiveDateTime) -> Result<i64, AppError> {
+        let now = self.clock.now();
+        let period = Period::new(start, end)?;
+        let uow = self.store.begin()?;
+        let items = uow.list_rental_items(true)?;
+        let open = uow.open_rentals()?;
+        uow.commit()?;
+
+        let mut by_item: HashMap<Uuid, Vec<Commitment>> = HashMap::new();
+        for commitment in open.iter().flat_map(|rental| rental.commitments(now)) {
+            by_item
+                .entry(commitment.rental_item_id)
+                .or_default()
+                .push(commitment);
+        }
+
+        let mut total = 0i64;
+        for item in &items {
+            let commitments = by_item
+                .get(&item.id())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            total += available_for(item.total_quantity(), commitments, &period);
+        }
+        Ok(total)
     }
 
     /// Cria uma reserva. A disponibilidade é verificada dentro da mesma unidade de trabalho que grava a locação.
@@ -296,22 +326,21 @@ impl<S: Transactor> Rentals<'_, S> {
         let rental = require_rental(&*uow, rental_id)?;
         let payments = uow.payments_for_rental(rental_id)?;
         uow.commit()?;
+        build_summary(rental, &payments, now)
+    }
 
-        let received = sum_received(&payments)?;
-        let total = rental.total()?;
-        let balance = total.checked_sub(received)?;
-        let outstanding_units = rental.outstanding_units();
-        let late = rental.is_late(now);
-
-        Ok(RentalSummary {
-            rental,
-            total,
-            received,
-            balance,
-            payment_status: status_for(total, received),
-            outstanding_units,
-            late,
-        })
+    /// Lista locações já com os resumos financeiros e operacionais, em uma única unidade de trabalho.
+    pub fn list_summaries(&mut self, filter: &RentalFilter) -> Result<Vec<RentalSummary>, AppError> {
+        let now = self.clock.now();
+        let uow = self.store.begin()?;
+        let rentals = uow.search_rentals(filter)?;
+        let mut summaries = Vec::with_capacity(rentals.len());
+        for rental in rentals {
+            let payments = uow.payments_for_rental(rental.id())?;
+            summaries.push(build_summary(rental, &payments, now)?);
+        }
+        uow.commit()?;
+        Ok(summaries)
     }
 
     pub fn get(&mut self, rental_id: Uuid) -> Result<Rental, AppError> {
@@ -356,6 +385,28 @@ fn audit(now: NaiveDateTime, action: &str, item_id: Uuid, quantity: i64, reason:
         entity: "item_locacao".to_owned(),
         details: format!("item={item_id}; quantidade={quantity}; motivo={reason}"),
     }
+}
+
+fn build_summary(
+    rental: Rental,
+    payments: &[Payment],
+    now: NaiveDateTime,
+) -> Result<RentalSummary, AppError> {
+    let received = sum_received(payments)?;
+    let total = rental.total()?;
+    let balance = total.checked_sub(received)?;
+    let outstanding_units = rental.outstanding_units();
+    let late = rental.is_late(now);
+
+    Ok(RentalSummary {
+        rental,
+        total,
+        received,
+        balance,
+        payment_status: status_for(total, received),
+        outstanding_units,
+        late,
+    })
 }
 
 fn sum_received(payments: &[Payment]) -> Result<Money, DomainError> {

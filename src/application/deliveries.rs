@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use uuid::Uuid;
 
@@ -268,6 +270,17 @@ impl<S: Transactor> Deliveries<'_, S> {
         })
     }
 
+    /// Mapeia cada entrega com atribuição ativa para o entregador responsável, em uma única consulta.
+    pub fn active_assignments(&mut self) -> Result<HashMap<Uuid, Uuid>, AppError> {
+        let uow = self.store.begin()?;
+        let assignments = uow.active_assignments()?;
+        uow.commit()?;
+        Ok(assignments
+            .into_iter()
+            .map(|assignment| (assignment.delivery_id(), assignment.deliverer_id()))
+            .collect())
+    }
+
     /// Indicadores do painel, calculados em uma única unidade de trabalho.
     pub fn panel(&mut self) -> Result<DeliveryPanel, AppError> {
         let now = self.clock.now();
@@ -276,10 +289,15 @@ impl<S: Transactor> Deliveries<'_, S> {
 
         let uow = self.store.begin()?;
         let deliveries = uow.search_deliveries(&DeliveryFilter::default())?;
+        let assigned_ids: HashSet<Uuid> = uow
+            .active_assignments()?
+            .into_iter()
+            .map(|assignment| assignment.delivery_id())
+            .collect();
         let mut panel = DeliveryPanel::default();
 
         for delivery in &deliveries {
-            let assigned = uow.active_assignment(delivery.id())?.is_some();
+            let assigned = assigned_ids.contains(&delivery.id());
 
             match delivery.status() {
                 DeliveryStatus::Cancelled => panel.cancelled += 1,

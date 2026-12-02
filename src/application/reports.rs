@@ -28,7 +28,6 @@ use super::deliveries::Deliveries;
 use super::error::AppError;
 use super::rentals::{RentalSummary, Rentals};
 use super::sales::{SaleSummary, Sales};
-use super::stock::StockControl;
 use super::unit_of_work::Transactor;
 
 const PAYMENT_METHODS: [PaymentMethod; 4] = [
@@ -543,30 +542,25 @@ impl<S: Transactor> Reports<'_, S> {
     fn stock_movements(&mut self, kind: ReportKind, from: NaiveDate, to: NaiveDate) -> Result<ReportTable, AppError> {
         let (start, end) = window(from, to);
         let products = self.product_map()?;
+        let movements = {
+            let uow = self.store.begin()?;
+            let list = uow.stock_movements_between(start, end)?;
+            uow.commit()?;
+            list
+        };
 
-        let mut entries: Vec<(NaiveDateTime, Vec<String>)> = Vec::new();
-        for product in products.values() {
-            let label = product_label_of(product);
-            let movements = StockControl::new(&mut *self.store, self.clock).movements_for(product.id())?;
-            for movement in movements {
-                let at = movement.occurred_at();
-                if at >= start && at < end {
-                    entries.push((
-                        at,
-                        vec![
-                            fmt_dt(at),
-                            label.clone(),
-                            movement_kind_label(movement.kind()).to_owned(),
-                            format!("{:+}", movement.delta()),
-                            movement.balance_after().to_string(),
-                        ],
-                    ));
-                }
-            }
-        }
-         entries.sort_by_key(|a| std::cmp::Reverse(a.0));
-
-        let rows: Vec<Vec<String>> = entries.into_iter().map(|(_, row)| row).collect();
+        let rows: Vec<Vec<String>> = movements
+            .into_iter()
+            .map(|movement| {
+                vec![
+                    fmt_dt(movement.occurred_at()),
+                    product_label(&products, movement.product_id()),
+                    movement_kind_label(movement.kind()).to_owned(),
+                    format!("{:+}", movement.delta()),
+                    movement.balance_after().to_string(),
+                ]
+            })
+            .collect();
         let summary = format!("{} movimentação(ões) no período", rows.len());
 
         Ok(table(
@@ -580,12 +574,7 @@ impl<S: Transactor> Reports<'_, S> {
     // ---------- Consultas auxiliares ----------
 
     fn sale_summaries(&mut self, filter: SaleFilter) -> Result<Vec<SaleSummary>, AppError> {
-        let sales = Sales::new(&mut *self.store, self.clock).list(&filter)?;
-        let mut summaries = Vec::with_capacity(sales.len());
-        for sale in sales {
-            summaries.push(Sales::new(&mut *self.store, self.clock).summary(sale.id())?);
-        }
-        Ok(summaries)
+        Sales::new(&mut *self.store, self.clock).list_summaries(&filter)
     }
 
     fn period_sales(&mut self, from: NaiveDate, to: NaiveDate) -> Result<Vec<SaleSummary>, AppError> {
@@ -605,12 +594,7 @@ impl<S: Transactor> Reports<'_, S> {
     }
 
     fn rental_summaries(&mut self) -> Result<Vec<RentalSummary>, AppError> {
-        let rentals = Rentals::new(&mut *self.store, self.clock).list(&RentalFilter::default())?;
-        let mut summaries = Vec::with_capacity(rentals.len());
-        for rental in rentals {
-            summaries.push(Rentals::new(&mut *self.store, self.clock).summary(rental.id())?);
-        }
-        Ok(summaries)
+        Rentals::new(&mut *self.store, self.clock).list_summaries(&RentalFilter::default())
     }
 
     fn payments_between(&mut self, start: NaiveDateTime, end: NaiveDateTime) -> Result<Vec<Payment>, AppError> {

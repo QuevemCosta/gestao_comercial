@@ -129,3 +129,16 @@ fn dashboard_exposes_all_indicator_cards() -> TestResult {
     assert_eq!(cards[14].label.as_str(), "Entregas aguardando entregador");
     Ok(())
 }
+
+#[test]
+fn product_stock_is_reported_even_for_inactive_products() -> TestResult {
+    let mut c = controller()?;
+    c.save_product(product_form("cad-04", "25,00"))?;
+    let id = c.product_rows("")?[0].id.to_string();
+
+    c.stock_operation(&id, StockAction::Entry, "7", "carga inicial")?;
+    c.toggle_product(&id)?;
+
+    assert_eq!(c.product_stock(&id)?, "7");
+    Ok(())
+}
