@@ -372,3 +372,31 @@ fn backups_are_listed_most_recent_first() -> TestResult {
     fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+fn manual_and_automatic_backups_are_ordered_chronologically() -> TestResult {
+    let dir = temp_dir("list_mixed");
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join("auto-20261115-080000.db"), b"1")?;
+    fs::write(dir.join("backup-20261119-075009.db"), b"2")?;
+    fs::write(dir.join("auto-20261126-071527.db"), b"3")?;
+    fs::write(dir.join("backup-20261128-100000.db"), b"4")?;
+
+    let names: Vec<String> = backup::list_backups(&dir)?
+        .into_iter()
+        .filter_map(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+
+    assert_eq!(
+        names,
+        vec![
+            "backup-20261128-100000.db",
+            "auto-20261126-071527.db",
+            "backup-20261119-075009.db",
+            "auto-20261115-080000.db",
+        ]
+    );
+
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}

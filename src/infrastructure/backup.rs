@@ -76,8 +76,9 @@ pub fn list_backups(dir: &Path) -> Result<Vec<PathBuf>, StorageError> {
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| is_backup_file(path))
         .collect();
-    // Os nomes contêm data e hora, então a ordem lexical é a cronológica.
-    files.sort_by(|a, b| b.cmp(a));
+    // Ordena pela data/hora do nome (independentemente do prefixo manual ou automático),
+    // usando o nome do arquivo como desempate determinístico.
+    files.sort_by_key(|path| std::cmp::Reverse((backup_timestamp(path), file_name(path))));
     Ok(files)
 }
 
@@ -180,6 +181,16 @@ fn is_backup_file(path: &Path) -> bool {
     let name = file_name(path);
     (name.starts_with(MANUAL_PREFIX) || name.starts_with(AUTO_PREFIX))
         && name.ends_with(&format!(".{BACKUP_EXTENSION}"))
+}
+
+/// Data e hora extraídas do nome do backup (manual ou automático).
+fn backup_timestamp(path: &Path) -> Option<NaiveDateTime> {
+    let name = file_name(path);
+    let stamp = name
+        .strip_prefix(MANUAL_PREFIX)
+        .or_else(|| name.strip_prefix(AUTO_PREFIX))?
+        .strip_suffix(&format!(".{BACKUP_EXTENSION}"))?;
+    NaiveDateTime::parse_from_str(stamp, TIMESTAMP_FORMAT).ok()
 }
 
 /// Data (AAAAMMDD) extraída do nome do arquivo automático.

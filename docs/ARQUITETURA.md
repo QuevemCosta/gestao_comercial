@@ -185,7 +185,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 As regras de negócio, casos de uso, persistência SQLite e controladores de tela são testados sem iniciar a janela gráfica, utilizando `Database::open_in_memory()` e implementações de `Clock` fixo ou móvel:
 
 - **Testes unitários em `src/` (65 testes)**: `Money`, `TaxId`, `normalize_phone`, `search_key`, `Product`, `StockOperation`, `Customer`, `Order`, `Sale`, `Payment`, `RentalItem`, `Rental`, `Delivery`, `migrations` e `format`.
-- **Testes de integração em `tests/` (119 testes em 10 suítes)**:
+- **Testes de integração em `tests/` (120 testes em 10 suítes)**:
   - `foundation.rs` (8): pragmas, WAL, migrações idempotentes, versão futura, rollback/commit.
   - `inventory.rs` (19): categorias, produtos, busca sem acento, escape de wildcards `LIKE`, estoque, triggers de imutabilidade e controle otimista de saldo.
   - `commercial.rs` (18): clientes, validações de documento/endereço e ciclo completo de pedidos.
@@ -193,7 +193,7 @@ As regras de negócio, casos de uso, persistência SQLite e controladores de tel
   - `rentals.rs` (13): capacidade simultânea, períodos adjacentes, atrasos bloqueando disponibilidade, devoluções/danos/perdas, baixas auditadas e pagamentos.
   - `deliveries.rs` (15): entregadores, máquina de estados, agendas, painel, histórico imutável e bloqueio/cascata no cancelamento de vendas.
   - `presentation.rs` (6), `commercial_screens.rs` (5), `logistics_screens.rs` (4): fluxos completos pelo `Controller`.
-  - `reports_settings.rs` (17): geração dos relatórios, validação de períodos, exportação CSV, backup, validação de corrupção e round-trip de restauração.
+  - `reports_settings.rs` (18): geração dos relatórios, validação de períodos, exportação CSV, backup, ordenação cronológica mista, validação de corrupção e round-trip de restauração.
 
 ---
 

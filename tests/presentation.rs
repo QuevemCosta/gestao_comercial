@@ -116,8 +116,16 @@ fn customer_form_validates_document_and_address() -> TestResult {
 fn dashboard_exposes_all_indicator_cards() -> TestResult {
     let mut c = controller()?;
     let cards = c.dashboard()?;
-    assert_eq!(cards.len(), 12);
+    assert_eq!(cards.len(), 15);
     assert_eq!(cards[0].label.as_str(), "Vendas do dia");
     assert_eq!(cards[0].value.as_str(), "0");
+    assert_eq!(cards[9].label.as_str(), "Itens disponíveis para locação agora");
+    assert_eq!(cards[9].value.as_str(), "0");
+    assert_eq!(cards[10].label.as_str(), "Recebido em locações (total)");
+    assert_eq!(cards[10].value.as_str(), "R$ 0,00");
+    assert_eq!(cards[11].label.as_str(), "A receber de locações (total)");
+    assert_eq!(cards[11].value.as_str(), "R$ 0,00");
+    assert_eq!(cards[12].label.as_str(), "Entregas do dia");
+    assert_eq!(cards[14].label.as_str(), "Entregas aguardando entregador");
     Ok(())
 }
