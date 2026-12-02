@@ -155,10 +155,11 @@ impl Controller {
 
     // ---------- Painel ----------
 
-    pub fn dashboard(&mut self) -> Result<Vec<DashCard>, String> {
+       pub fn dashboard(&mut self) -> Result<Vec<DashCard>, String> {
         let now = self.now();
         let today = now.date();
 
+        // ----- Vendas do dia -----
         let sales = Sales::new(&mut self.db, &self.clock)
             .list(&SaleFilter {
                 from: Some(today),
@@ -180,6 +181,7 @@ impl Controller {
         }
         let pending = sold.checked_sub(received).map_err(msg)?;
 
+        // ----- Estoque de produtos -----
         let low_stock = StockControl::new(&mut self.db, &self.clock)
             .low_stock_products()
             .map_err(msg)?
@@ -193,36 +195,74 @@ impl Controller {
             .map_err(msg)?
             .len();
 
+        // ----- Locações -----
         let rentals = Rentals::new(&mut self.db, &self.clock)
-            .list(&RentalFilter {
-                status: Some(RentalStatus::Active),
-                ..RentalFilter::default()
-            })
+            .list(&RentalFilter::default())
             .map_err(msg)?;
-        let active_rentals = rentals.len();
-        let late_rentals = rentals.iter().filter(|rental| rental.is_late(now)).count();
-        let returning_soon = rentals
-            .iter()
-            .filter(|rental| {
-                let end = rental.period().end();
-                end >= now && end <= now + Duration::hours(24)
-            })
-            .count();
 
+        let mut active_rentals = 0usize;
+        let mut late_rentals = 0usize;
+        let mut returning_soon = 0usize;
+        let mut rental_received = Money::ZERO;
+        let mut rental_pending = Money::ZERO;
+
+        for rental in &rentals {
+            if rental.status() == RentalStatus::Cancelled {
+                continue;
+            }
+            let summary = Rentals::new(&mut self.db, &self.clock)
+                .summary(rental.id())
+                .map_err(msg)?;
+            rental_received = rental_received.checked_add(summary.received).map_err(msg)?;
+            rental_pending = rental_pending.checked_add(summary.balance).map_err(msg)?;
+
+            if rental.status() == RentalStatus::Active {
+                active_rentals += 1;
+                if summary.late {
+                    late_rentals += 1;
+                }
+                let end = rental.period().end();
+                if end >= now && end <= now + Duration::hours(24) {
+                    returning_soon += 1;
+                }
+            }
+        }
+
+        // Unidades livres agora: soma da disponibilidade de cada item ativo
+        // em uma janela de um minuto a partir do momento atual.
+        let window_end = now + Duration::minutes(1);
+        let items = Rentals::new(&mut self.db, &self.clock)
+            .list_items(true)
+            .map_err(msg)?;
+        let mut available_units = 0i64;
+        for item in &items {
+            available_units += Rentals::new(&mut self.db, &self.clock)
+                .availability(item.id(), now, window_end)
+                .map_err(msg)?;
+        }
+
+        // ----- Logística -----
         let panel = Deliveries::new(&mut self.db, &self.clock)
             .panel()
             .map_err(msg)?;
 
         Ok(vec![
+            // 0 a 3: vendas do dia
             card("Vendas do dia", sales_count),
             card("Total vendido hoje", sold),
             card("Recebido hoje", received),
             card("A receber hoje", pending),
+            // 4 a 5: estoque de produtos
             card("Produtos com estoque baixo", low_stock),
             card("Produtos sem estoque", out_of_stock),
+            // 6 a 11: locações
             card("Locações ativas", active_rentals),
-            card("Locações com devolução em 24 h", returning_soon),
+            card("Devolução nas próximas 24 h", returning_soon),
             card("Locações atrasadas", late_rentals),
+            card("Itens disponíveis para locação agora", available_units),
+            card("Recebido em locações (total)", rental_received),
+            card("A receber de locações (total)", rental_pending),
+            // 12 a 14: logística
             card("Entregas do dia", panel.today),
             card("Entregas atrasadas", panel.overdue),
             card("Entregas aguardando entregador", panel.awaiting_deliverer),

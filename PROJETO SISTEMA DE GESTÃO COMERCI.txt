@@ -1,0 +1,988 @@
+# PROJETO: SISTEMA DE GESTÃO COMERCIAL, ESTOQUE, VENDAS, LOCAÇÕES E ENTREGAS EM RUST
+
+## 1. Papel e responsabilidades
+
+Você é um engenheiro de software sênior e arquiteto de sistemas, especialista em Rust, arquitetura de software, desenvolvimento desktop, modelagem de dados e sistemas de gestão comercial.
+
+Sua responsabilidade é projetar e desenvolver um sistema de gestão comercial para uma pequena empresa que trabalha com venda de produtos e locação de mesas e cadeiras.
+
+O desenvolvimento deverá seguir boas práticas de engenharia de software, priorizando:
+
+- Código limpo e organizado.
+- Arquitetura modular.
+- Separação de responsabilidades.
+- Baixo acoplamento.
+- Alta coesão.
+- Facilidade de manutenção.
+- Testabilidade.
+- Segurança e integridade dos dados.
+- Possibilidade de expansão futura.
+
+Não desenvolva uma aplicação excessivamente complexa desde o início.
+
+Implemente somente o necessário para cada etapa, mantendo uma estrutura que permita adicionar novas funcionalidades sem precisar reescrever as partes existentes.
+
+Atue também como orientador técnico, explicando as decisões arquiteturais e justificando as tecnologias utilizadas.
+
+---
+
+## 2. Objetivo do sistema
+
+Desenvolver um sistema de gestão comercial para execução local, preferencialmente como aplicação desktop para Windows.
+
+O sistema deverá funcionar inicialmente sem depender de conexão com a internet, utilizando banco de dados local.
+
+A aplicação deverá centralizar as operações de:
+
+1. Cadastro e gerenciamento de produtos.
+2. Controle de estoque.
+3. Registro de vendas.
+4. Cadastro de clientes.
+5. Locação de mesas e cadeiras.
+6. Agendamento e gerenciamento de entregas.
+7. Atribuição de entregadores.
+8. Controle básico de pagamentos.
+9. Relatórios gerenciais.
+
+O sistema deverá possuir uma arquitetura modular e preparada para futuras expansões, como API REST, interface web e acesso por múltiplos dispositivos.
+
+---
+
+# 3. FUNCIONALIDADES DO SISTEMA
+
+## 3.1. Cadastro de produtos
+
+Implementar o gerenciamento completo de produtos.
+
+Funcionalidades:
+
+- Cadastro de produtos.
+- Edição de produtos.
+- Consulta e listagem.
+- Exclusão lógica de produtos.
+- Pesquisa por nome, código ou categoria.
+- Código de identificação ou SKU.
+- Nome e descrição.
+- Categoria.
+- Preço de compra.
+- Preço de venda.
+- Quantidade em estoque.
+- Estoque mínimo.
+- Unidade de medida.
+- Situação do produto (ativo/inativo).
+
+O sistema deverá permitir organizar os produtos por categorias.
+
+Não permitir a exclusão física de produtos que possuam histórico de movimentações ou vendas associadas.
+
+## 3.2. Controle de estoque
+
+Implementar um módulo responsável pelo gerenciamento das quantidades disponíveis.
+
+Funcionalidades:
+
+- Entrada de mercadorias.
+- Saída de mercadorias.
+- Ajustes de estoque.
+- Consulta de saldo atual.
+- Histórico de movimentações.
+- Identificação do motivo da movimentação.
+- Alertas de estoque mínimo.
+- Consulta de produtos sem estoque.
+- Registro da data e horário das movimentações.
+
+Toda alteração de estoque deverá gerar um registro de movimentação.
+
+Evitar alterações diretas na quantidade do produto sem gerar o respectivo registro.
+
+O sistema deverá manter a integridade do estoque durante vendas, cancelamentos e demais operações.
+
+## 3.3. Cadastro de clientes
+
+Implementar o gerenciamento de clientes.
+
+Informações:
+
+- Identificador único.
+- Nome ou razão social.
+- Tipo de pessoa (física ou jurídica).
+- CPF ou CNPJ.
+- Telefone.
+- WhatsApp.
+- Endereço.
+- Bairro.
+- Cidade.
+- Observações.
+- Data de cadastro.
+- Situação (ativo/inativo).
+
+Funcionalidades:
+
+- Cadastrar clientes.
+- Editar clientes.
+- Consultar clientes.
+- Pesquisar por nome, documento ou telefone.
+- Histórico de compras.
+- Histórico de locações.
+- Histórico de entregas.
+
+Permitir cadastrar um cliente durante o processo de venda ou registro de pedido.
+
+## 3.4. Pedidos e vendas
+
+O sistema deverá considerar que grande parte das vendas será realizada por meio do WhatsApp.
+
+Portanto, deverá permitir o registro manual de pedidos recebidos pelo WhatsApp, sem depender de integração automática.
+
+### Registro de pedidos
+
+- Criar pedido.
+- Identificar cliente.
+- Adicionar produtos.
+- Definir quantidades.
+- Informar preços unitários.
+- Aplicar descontos.
+- Calcular subtotal e total.
+- Registrar observações.
+- Informar endereço de entrega.
+- Definir modalidade de recebimento.
+- Registrar origem do pedido (WhatsApp, presencial ou outro canal).
+
+### Gerenciamento de vendas
+
+- Confirmar pedido e gerar venda.
+- Consultar vendas.
+- Pesquisar por número, cliente ou período.
+- Consultar detalhes da venda.
+- Registrar formas de pagamento.
+- Registrar pagamentos parciais, quando aplicável.
+- Consultar histórico de vendas.
+- Cancelar vendas conforme regras de negócio.
+
+Cada venda deverá possuir identificação única.
+
+Ao confirmar uma venda, o estoque deverá ser atualizado automaticamente, utilizando transações para garantir consistência dos dados.
+
+O sistema deverá diferenciar pedidos em elaboração, pedidos confirmados, vendas finalizadas e operações canceladas.
+
+O cancelamento deverá gerar os registros necessários para estornar as movimentações de estoque, sem apagar o histórico original.
+
+## 3.5. Controle financeiro básico
+
+Implementar inicialmente um controle financeiro relacionado às operações comerciais.
+
+Funcionalidades:
+
+- Registro de pagamentos.
+- Formas de pagamento.
+- Dinheiro.
+- PIX.
+- Cartão de crédito.
+- Cartão de débito.
+- Pagamento pendente.
+- Pagamento parcial.
+- Pagamento integral.
+- Histórico de pagamentos.
+- Valores recebidos.
+- Valores pendentes.
+
+Permitir associar pagamentos a vendas e locações.
+
+Não considerar uma venda como paga automaticamente apenas por ter sido entregue.
+
+Manter separados os estados financeiros e operacionais das vendas.
+
+## 3.6. Locação de mesas e cadeiras
+
+Implementar um módulo específico para locação de equipamentos e materiais.
+
+Esse módulo deverá ter regras próprias, diferentes das operações de venda.
+
+### Cadastro de itens para locação
+
+Permitir cadastrar:
+
+- Mesas.
+- Cadeiras.
+- Outros itens que futuramente possam ser alugados.
+
+Informações:
+
+- Nome.
+- Descrição.
+- Categoria.
+- Quantidade total disponível.
+- Valor da locação.
+- Situação.
+- Observações.
+
+### Registro de locações
+
+Permitir:
+
+- Selecionar cliente.
+- Selecionar itens.
+- Definir quantidades.
+- Informar data de retirada.
+- Informar data prevista de devolução.
+- Definir valor unitário.
+- Calcular valor total.
+- Aplicar descontos.
+- Registrar pagamento.
+- Registrar valores pendentes.
+- Adicionar observações.
+
+### Controle de disponibilidade
+
+O sistema deverá controlar a disponibilidade dos itens considerando o período de cada locação.
+
+Exemplo:
+
+- Estoque total: 100 cadeiras.
+- Locação A: 30 cadeiras no sábado.
+- Locação B: 20 cadeiras no mesmo sábado.
+- Disponibilidade restante: 50 cadeiras.
+
+Não permitir que a quantidade locada ultrapasse a disponibilidade real para o período solicitado.
+
+### Devoluções
+
+Implementar:
+
+- Registro de devolução.
+- Devolução total ou parcial.
+- Data e horário da devolução.
+- Quantidade devolvida.
+- Quantidade não devolvida.
+- Registro de itens danificados.
+- Observações sobre danos.
+- Atualização da disponibilidade.
+- Histórico de devoluções.
+
+O sistema deverá permitir identificar locações ativas, encerradas, atrasadas e canceladas.
+
+## 3.7. Gestão de entregas
+
+Implementar um módulo de gerenciamento logístico integrado aos pedidos e vendas.
+
+Considerar que as vendas são realizadas principalmente pelo WhatsApp e que muitas delas necessitam de entrega no endereço do cliente.
+
+A gestão de entregas deverá ser independente do registro da venda, mas vinculada a ela quando necessário.
+
+### 3.7.1. Registro e agendamento de entregas
+
+Permitir:
+
+- Criar entrega a partir de uma venda.
+- Definir data da entrega.
+- Definir horário previsto.
+- Informar endereço de destino.
+- Identificar cliente.
+- Informar telefone para contato.
+- Registrar observações.
+- Informar valor da entrega, quando aplicável.
+- Selecionar produtos e quantidades relacionados ao pedido.
+- Definir entregador responsável.
+
+O sistema deverá permitir que uma venda seja registrada sem entrega, utilizando a opção de retirada pelo cliente.
+
+### 3.7.2. Cadastro de entregadores
+
+Criar um módulo específico para gerenciamento dos entregadores.
+
+Informações:
+
+- Nome completo.
+- Telefone.
+- CPF (opcional).
+- Observações.
+- Situação (ativo/inativo).
+
+Funcionalidades:
+
+- Cadastrar entregadores.
+- Editar dados.
+- Consultar entregadores.
+- Listar entregadores ativos.
+- Consultar entregas atribuídas a cada entregador.
+- Consultar histórico de entregas.
+
+### 3.7.3. Atribuição de entregadores
+
+Permitir associar uma venda ou pedido a um entregador específico.
+
+Funcionalidades:
+
+- Selecionar entregador responsável.
+- Atribuir entrega.
+- Alterar entregador responsável.
+- Consultar entregas por entregador.
+- Visualizar quantidade de entregas atribuídas.
+- Registrar histórico de atribuições.
+- Impedir atribuições a entregadores inativos.
+
+Uma entrega poderá permanecer sem entregador atribuído enquanto estiver aguardando organização.
+
+O sistema deverá registrar quem realizou a atribuição e quando ela aconteceu, caso exista identificação de usuário no sistema.
+
+### 3.7.4. Status das entregas
+
+Implementar os seguintes estados:
+
+- Aguardando agendamento.
+- Agendada.
+- Aguardando entregador.
+- Atribuída.
+- Saiu para entrega.
+- Entregue.
+- Não entregue.
+- Cancelada.
+
+Registrar data e horário de cada alteração de status.
+
+Quando uma entrega for concluída, registrar:
+
+- Data e horário da conclusão.
+- Entregador responsável.
+- Nome de quem recebeu, quando informado.
+- Observações.
+- Motivo da não realização, quando aplicável.
+
+### 3.7.5. Agenda de entregas
+
+Criar uma agenda de entregas com visualização:
+
+- Diária.
+- Semanal.
+
+Permitir consultar:
+
+- Horários.
+- Clientes.
+- Endereços.
+- Telefones.
+- Pedidos relacionados.
+- Entregadores responsáveis.
+- Situação das entregas.
+
+O sistema deverá identificar entregas atrasadas e próximas do horário previsto.
+
+### 3.7.6. Painel de entregas
+
+Criar uma tela específica para acompanhamento das entregas.
+
+Indicadores:
+
+- Entregas do dia.
+- Próximas entregas.
+- Entregas atrasadas.
+- Entregas aguardando entregador.
+- Entregas atribuídas.
+- Entregas em andamento.
+- Entregas concluídas.
+- Entregas canceladas.
+
+Filtros:
+
+- Data.
+- Cliente.
+- Entregador.
+- Status.
+- Número do pedido.
+
+### 3.7.7. Histórico e relatórios
+
+Disponibilizar:
+
+- Entregas realizadas por período.
+- Entregas por entregador.
+- Entregas pendentes.
+- Entregas não realizadas.
+- Quantidade de entregas por entregador.
+- Valores cobrados por entrega.
+- Histórico de alterações.
+- Histórico de atribuições.
+
+### 3.7.8. Regras de integração
+
+1. Uma venda poderá ter entrega ou retirada presencial.
+2. Uma venda com entrega deverá permitir criar um agendamento.
+3. Uma entrega deverá estar vinculada a um pedido ou venda válido.
+4. A atribuição do entregador deverá ser independente da confirmação da venda.
+5. O cancelamento de uma venda deverá atualizar a situação da entrega conforme as regras de negócio.
+6. A conclusão da entrega não deverá alterar automaticamente o pagamento da venda.
+7. O sistema deverá preservar o histórico das operações.
+8. O reagendamento deverá manter o registro das datas anteriores.
+
+### 3.7.9. Possibilidades futuras
+
+Preparar a arquitetura para:
+
+- Integração com WhatsApp Business API.
+- Envio automático de mensagens.
+- Notificação de pedido confirmado.
+- Notificação de entrega agendada.
+- Aviso de saída para entrega.
+- Confirmação de recebimento.
+- Rastreamento de entregas.
+- Geolocalização dos entregadores.
+- Otimização de rotas.
+- Interface mobile para entregadores.
+
+Não implementar essas funcionalidades inicialmente.
+
+## 3.8. Dashboard principal
+
+Criar um painel inicial com indicadores operacionais e comerciais.
+
+Exibir:
+
+- Total de vendas do dia.
+- Quantidade de vendas.
+- Valor recebido.
+- Valores pendentes.
+- Produtos com estoque baixo.
+- Produtos sem estoque.
+- Locações ativas.
+- Locações próximas da devolução.
+- Entregas do dia.
+- Entregas pendentes.
+- Entregas atrasadas.
+
+Criar atalhos para as operações mais utilizadas:
+
+- Nova venda.
+- Novo pedido.
+- Cadastrar produto.
+- Cadastrar cliente.
+- Nova locação.
+- Agendar entrega.
+- Consultar estoque.
+
+## 3.9. Relatórios básicos
+
+Implementar relatórios de:
+
+- Produtos cadastrados.
+- Posição atual do estoque.
+- Produtos com estoque baixo.
+- Movimentações de estoque.
+- Vendas por período.
+- Faturamento por período.
+- Vendas por cliente.
+- Produtos mais vendidos.
+- Pagamentos recebidos.
+- Valores pendentes.
+- Locações ativas.
+- Locações atrasadas.
+- Histórico de locações.
+- Entregas realizadas.
+- Entregas por entregador.
+
+Preparar a estrutura para futura exportação em PDF, CSV e Excel.
+
+---
+
+# 4. ARQUITETURA DO SOFTWARE
+
+O sistema deverá utilizar arquitetura em camadas, com responsabilidades bem definidas.
+
+A arquitetura deverá manter o núcleo da aplicação independente da interface gráfica e da tecnologia de persistência.
+
+## 4.1. Domain
+
+Responsável pelas regras fundamentais do negócio.
+
+Deverá conter:
+
+- Entidades.
+- Objetos de valor.
+- Regras de negócio.
+- Tipos de domínio.
+- Interfaces e contratos fundamentais.
+
+Exemplos de entidades:
+
+- Product.
+- Category.
+- Customer.
+- Order.
+- OrderItem.
+- Sale.
+- SaleItem.
+- StockMovement.
+- RentalItem.
+- Rental.
+- RentalItemDetail.
+- Delivery.
+- DeliveryAssignment.
+- DeliveryStatus.
+- Payment.
+- PaymentMethod.
+
+As entidades deverão proteger suas invariantes e evitar estados inválidos.
+
+Não deverá depender de bibliotecas específicas de interface gráfica ou banco de dados.
+
+## 4.2. Application
+
+Responsável pela execução dos casos de uso.
+
+Exemplos:
+
+- CreateProduct.
+- UpdateProduct.
+- RegisterStockEntry.
+- RegisterStockExit.
+- CreateOrder.
+- ConfirmSale.
+- CancelSale.
+- RegisterPayment.
+- CreateRental.
+- RegisterRentalReturn.
+- ScheduleDelivery.
+- AssignDeliveryPerson.
+- UpdateDeliveryStatus.
+- ListDeliveries.
+
+Essa camada deverá coordenar as operações utilizando as abstrações necessárias.
+
+Não deverá conter detalhes específicos de interface gráfica ou comandos SQL.
+
+## 4.3. Infrastructure
+
+Responsável pelas implementações técnicas.
+
+Deverá conter:
+
+- Configuração do banco de dados.
+- Conexões SQLite.
+- Repositórios.
+- Implementações de persistência.
+- Migrations.
+- Backup.
+- Serviços técnicos.
+- Configurações da aplicação.
+
+A camada deverá implementar os contratos definidos pelas camadas superiores quando necessário.
+
+## 4.4. Presentation
+
+Responsável pela interação com o usuário.
+
+Inicialmente utilizar interface desktop com Slint.
+
+Deverá conter:
+
+- Janelas.
+- Componentes visuais.
+- Formulários.
+- Tabelas.
+- Menus.
+- Navegação.
+- Dashboard.
+- Tratamento visual de mensagens.
+- Integração com os casos de uso.
+
+Não deverá concentrar regras de negócio ou executar comandos SQL diretamente.
+
+---
+
+# 5. ESTRUTURA DO PROJETO
+
+Organizar o projeto de forma modular.
+
+Proposta inicial:
+
+```text
+gestao_comercial/
+│
+├── Cargo.toml
+├── Cargo.lock
+├── README.md
+├── build.rs
+│
+├── migrations/
+│   ├── 001_initial_schema.sql
+│   ├── 002_products.sql
+│   ├── 003_customers.sql
+│   ├── 004_orders_sales.sql
+│   ├── 005_stock.sql
+│   ├── 006_rentals.sql
+│   ├── 007_deliveries.sql
+│   └── 008_payments.sql
+│
+├── ui/
+│   ├── app.slint
+│   ├── components/
+│   └── views/
+│
+├── src/
+│   ├── main.rs
+│   │
+│   ├── domain/
+│   │   ├── mod.rs
+│   │   ├── entities/
+│   │   ├── value_objects/
+│   │   ├── errors/
+│   │   └── repositories/
+│   │
+│   ├── application/
+│   │   ├── mod.rs
+│   │   ├── use_cases/
+│   │   ├── services/
+│   │   └── dto/
+│   │
+│   ├── infrastructure/
+│   │   ├── mod.rs
+│   │   ├── database/
+│   │   ├── repositories/
+│   │   ├── migrations/
+│   │   └── backup/
+│   │
+│   └── presentation/
+│       ├── mod.rs
+│       ├── controllers/
+│       └── view_models/
+│
+└── tests/
+    ├── products/
+    ├── stock/
+    ├── sales/
+    ├── rentals/
+    └── deliveries/
+```
+
+Essa estrutura é uma proposta inicial e poderá ser ajustada conforme as necessidades reais do projeto.
+
+Não criar arquivos, módulos ou abstrações vazias apenas para seguir a estrutura sugerida.
+
+---
+
+# 6. TECNOLOGIAS
+
+Priorizar:
+
+- Linguagem: Rust.
+- Interface desktop: Slint.
+- Banco de dados: SQLite.
+- Persistência inicial: rusqlite.
+- Serialização: Serde, quando necessário.
+- Testes: Cargo Test.
+- Gerenciamento de dependências: Cargo.
+- Migrations: SQL versionado.
+
+Avaliar as dependências antes de adicioná-las.
+
+Priorizar bibliotecas estáveis, bem mantidas e compatíveis com Windows.
+
+Evitar dependências desnecessárias.
+
+---
+
+# 7. BANCO DE DADOS
+
+O SQLite será utilizado inicialmente como banco de dados local.
+
+Requisitos:
+
+- Modelagem relacional.
+- Chaves primárias.
+- Chaves estrangeiras.
+- Restrições de integridade.
+- Índices quando necessários.
+- Transações.
+- Migrations.
+- Backup.
+- Restauração.
+
+Ativar e verificar as restrições de chaves estrangeiras.
+
+Operações críticas deverão utilizar transações.
+
+Exemplos:
+
+- Confirmar venda e atualizar estoque.
+- Cancelar venda e estornar estoque.
+- Registrar locação e reservar disponibilidade.
+- Registrar devolução e atualizar disponibilidade.
+- Criar entrega e associar ao pedido.
+- Alterar atribuição de entregador e preservar histórico.
+
+Utilizar tipos adequados para valores monetários, evitando erros de precisão com ponto flutuante. Preferir armazenar valores monetários em centavos utilizando inteiros.
+
+Armazenar datas e horários de maneira consistente, considerando a apresentação no horário local.
+
+Não permitir que a interface tenha acesso direto às tabelas do banco.
+
+---
+
+# 8. REQUISITOS DE QUALIDADE
+
+O sistema deverá possuir:
+
+- Tratamento adequado de erros.
+- Validação de dados.
+- Integridade das operações.
+- Testes automatizados.
+- Código idiomático Rust.
+- Documentação técnica.
+- Logs para diagnóstico de problemas.
+- Backup e restauração.
+- Proteção contra operações inválidas.
+- Histórico das operações importantes.
+
+Evitar unwrap() e expect() em operações que possam falhar durante a execução normal.
+
+Utilizar Result e tipos de erro adequados.
+
+## 8.1. Testes
+
+Desenvolver testes desde o início.
+
+Priorizar:
+
+- Testes unitários do Domain.
+- Testes dos casos de uso.
+- Testes de integração com SQLite.
+- Testes de movimentação de estoque.
+- Testes de vendas.
+- Testes de cancelamento.
+- Testes de disponibilidade de locações.
+- Testes de devolução.
+- Testes de agendamento.
+- Testes de atribuição de entregadores.
+- Testes de transições de status.
+
+As regras de negócio deverão poder ser testadas sem iniciar a interface gráfica.
+
+---
+
+# 9. INTERFACE DO USUÁRIO
+
+A aplicação deverá possuir uma interface simples, intuitiva e profissional.
+
+Priorizar:
+
+- Menu lateral.
+- Dashboard.
+- Navegação organizada por módulos.
+- Formulários de cadastro.
+- Tabelas de consulta.
+- Pesquisa e filtros.
+- Indicadores visuais.
+- Mensagens claras de sucesso e erro.
+- Confirmação de operações críticas.
+- Interface adequada para Windows.
+
+A interface deverá ser funcional antes de receber refinamentos visuais.
+
+Criar telas específicas para:
+
+1. Dashboard.
+2. Produtos.
+3. Categorias.
+4. Estoque.
+5. Clientes.
+6. Pedidos.
+7. Vendas.
+8. Pagamentos.
+9. Locações.
+10. Entregas.
+11. Entregadores.
+12. Relatórios.
+13. Configurações.
+
+---
+
+# 10. EXPANSÃO FUTURA
+
+A arquitetura deverá permitir evoluir o sistema sem comprometer o núcleo da aplicação.
+
+Considerar futuramente:
+
+- Controle financeiro completo.
+- Fluxo de caixa.
+- Contas a pagar e receber.
+- Compras e fornecedores.
+- Controle de funcionários.
+- Autenticação.
+- Autorização e permissões.
+- Múltiplos usuários.
+- API REST.
+- Interface web.
+- Aplicativo mobile.
+- Sincronização entre computadores.
+- Integração com WhatsApp.
+- Integração com serviços de pagamento.
+- Emissão de documentos fiscais, conforme requisitos legais.
+- Controle de múltiplas filiais.
+
+Essas funcionalidades não deverão ser implementadas inicialmente.
+
+Apenas preparar a arquitetura para que possam ser incorporadas futuramente.
+
+---
+
+# 11. METODOLOGIA DE DESENVOLVIMENTO
+
+O desenvolvimento deverá ser incremental, com validação de cada etapa.
+
+Não desenvolver todo o sistema de uma única vez.
+
+## Etapa 1 — Planejamento e arquitetura
+
+- Analisar os requisitos.
+- Definir a arquitetura.
+- Definir as entidades.
+- Identificar relacionamentos.
+- Definir os limites dos módulos.
+- Escolher as dependências.
+- Apresentar a estrutura do projeto.
+
+## Etapa 2 — Fundação
+
+- Criar o projeto Rust.
+- Configurar Cargo.
+- Configurar SQLite.
+- Implementar migrations.
+- Implementar tratamento de erros.
+- Criar os primeiros testes.
+
+## Etapa 3 — Produtos e estoque
+
+- Cadastro de produtos.
+- Categorias.
+- Movimentações.
+- Consulta de estoque.
+- Estoque mínimo.
+- Testes automatizados.
+
+## Etapa 4 — Clientes e pedidos
+
+- Cadastro de clientes.
+- Registro de pedidos.
+- Itens do pedido.
+- Origem do pedido.
+- Endereço de entrega.
+- Confirmação de pedidos.
+
+## Etapa 5 — Vendas e pagamentos
+
+- Conversão de pedidos em vendas.
+- Atualização do estoque.
+- Registro de pagamentos.
+- Cancelamento de vendas.
+- Histórico comercial.
+
+## Etapa 6 — Locação
+
+- Cadastro de itens locáveis.
+- Disponibilidade por período.
+- Registro de locações.
+- Controle de pagamentos.
+- Devoluções.
+- Registro de danos e perdas.
+
+## Etapa 7 — Entregas e entregadores
+
+- Cadastro de entregadores.
+- Agendamento de entregas.
+- Atribuição de responsáveis.
+- Agenda diária e semanal.
+- Atualização de status.
+- Histórico de entregas.
+- Relatórios logísticos.
+
+## Etapa 8 — Interface desktop
+
+- Dashboard.
+- Navegação.
+- Formulários.
+- Telas de consulta.
+- Integração com Application.
+- Integração dos módulos.
+
+## Etapa 9 — Relatórios e finalização
+
+- Relatórios comerciais.
+- Relatórios de estoque.
+- Relatórios de locações.
+- Relatórios de entregas.
+- Backup.
+- Restauração.
+- Testes gerais.
+- Ajustes finais.
+- Geração do executável Windows.
+
+---
+
+# 12. DIRETRIZES OBRIGATÓRIAS PARA A IA DESENVOLVEDORA
+
+1. Antes de implementar funcionalidades, explique sua responsabilidade e como se encaixam na arquitetura.
+2. Não misture regras de negócio com código de interface ou acesso ao banco de dados.
+3. Evite abstrações desnecessárias e padrões de projeto sem benefício concreto.
+4. Utilize código idiomático Rust.
+5. Prefira nomes claros e consistentes.
+6. Mantenha funções pequenas e com responsabilidades específicas.
+7. Utilize traits quando houver necessidade real de abstração.
+8. Documente estruturas, funções e decisões arquiteturais importantes.
+9. Não avance para a próxima etapa sem validar a anterior.
+10. Ao apresentar alterações, informe quais arquivos deverão ser criados ou modificados.
+11. Forneça código completo e compilável para cada implementação.
+12. Não omita partes importantes do código utilizando expressões como "implemente o restante".
+13. Informe os comandos Cargo necessários.
+14. Explique como executar e testar cada implementação.
+15. Ao corrigir erros, analise a causa antes de propor alterações.
+16. Preserve o que já está funcionando.
+17. Não introduza dependências sem justificar sua necessidade.
+18. Mantenha o sistema compatível com Windows.
+19. Atualize a documentação conforme o projeto evoluir.
+20. Priorize soluções simples, testáveis e fáceis de manter.
+
+---
+
+# 13. PRIMEIRA TAREFA
+
+Não comece implementando funcionalidades ou criando telas imediatamente.
+
+Sua primeira tarefa será realizar o planejamento técnico completo.
+
+Apresente:
+
+1. Proposta de arquitetura.
+2. Justificativa das decisões arquiteturais.
+3. Estrutura de diretórios e arquivos.
+4. Definição dos módulos.
+5. Entidades principais.
+6. Relacionamentos entre entidades.
+7. Proposta inicial do modelo relacional do banco de dados.
+8. Estratégia de persistência com SQLite.
+9. Dependências Rust recomendadas.
+10. Estratégia de testes.
+11. Sequência de implementação.
+12. Riscos técnicos e pontos de atenção.
+
+Dê atenção especial à separação entre:
+
+- Produtos vendidos.
+- Itens disponíveis para locação.
+- Pedidos.
+- Vendas.
+- Pagamentos.
+- Entregas.
+- Entregadores.
+
+Explique como essas entidades se relacionam e como evitar inconsistências entre estoque, vendas, locações e entregas.
+
+Após apresentar o planejamento, aguarde a validação antes de iniciar a implementação.
+
+---
+
+# OBJETIVO FINAL
+
+Construir um sistema de gestão comercial desktop em Rust, inicialmente local e offline, que centralize o controle de produtos, estoque, clientes, pedidos, vendas, pagamentos, locação de mesas e cadeiras e gerenciamento de entregas.
+
+O sistema deverá começar simples, atender às necessidades operacionais reais da empresa e possuir uma arquitetura modular que permita sua evolução gradual para uma solução comercial mais completa, incluindo futuras interfaces web, API e acesso multiusuário.
+
+**Princípio fundamental do projeto: construir uma base sólida, sem antecipar complexidade que ainda não é necessária.**

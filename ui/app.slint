@@ -841,13 +841,14 @@ export component MainWindow inherits Window {
                 }
 
                 // ================= PAINEL =================
+                               // ================= PAINEL =================
                 if root.page == "dashboard" : ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 14px;
-                        PageHeader { heading: "Painel"; subtitle: "Resumo de vendas, estoque, locações e entregas. Clique em um indicador para abrir a tela correspondente."; }
+                        PageHeader { heading: "Painel"; subtitle: "Resumo do dia. Clique em um indicador para abrir a tela correspondente."; }
 
-                        SectionTitle { text: "Financeiro e vendas"; }
+                        SectionTitle { text: "Vendas do dia"; }
                         HorizontalLayout {
                             spacing: 12px;
                             StatCard { label: root.dash-cards[0].label; value: root.dash-cards[0].value; accent: Theme.primary; clicked => { root.navigate("sales"); } }
@@ -856,28 +857,36 @@ export component MainWindow inherits Window {
                             StatCard { label: root.dash-cards[3].label; value: root.dash-cards[3].value; accent: Theme.warning; clicked => { root.navigate("payments"); } }
                         }
 
-                        SectionTitle { text: "Estoque e locações"; }
+                        SectionTitle { text: "Estoque de produtos"; }
                         HorizontalLayout {
                             spacing: 12px;
                             StatCard { label: root.dash-cards[4].label; value: root.dash-cards[4].value; accent: Theme.warning; clicked => { root.navigate("stock"); } }
                             StatCard { label: root.dash-cards[5].label; value: root.dash-cards[5].value; accent: Theme.danger; clicked => { root.navigate("stock"); } }
                         }
+
+                        SectionTitle { text: "Locações"; }
                         HorizontalLayout {
                             spacing: 12px;
                             StatCard { label: root.dash-cards[6].label; value: root.dash-cards[6].value; accent: Theme.primary; clicked => { root.navigate("rentals"); } }
                             StatCard { label: root.dash-cards[7].label; value: root.dash-cards[7].value; accent: Theme.warning; clicked => { root.navigate("rentals"); } }
                             StatCard { label: root.dash-cards[8].label; value: root.dash-cards[8].value; accent: Theme.danger; clicked => { root.navigate("rentals"); } }
                         }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            StatCard { label: root.dash-cards[9].label; value: root.dash-cards[9].value; accent: Theme.primary; clicked => { root.navigate("rental-items"); } }
+                            StatCard { label: root.dash-cards[10].label; value: root.dash-cards[10].value; accent: Theme.success; clicked => { root.navigate("rentals"); } }
+                            StatCard { label: root.dash-cards[11].label; value: root.dash-cards[11].value; accent: Theme.warning; clicked => { root.navigate("rentals"); } }
+                        }
 
                         SectionTitle { text: "Logística e entregas"; }
                         HorizontalLayout {
                             spacing: 12px;
-                            StatCard { label: root.dash-cards[9].label; value: root.dash-cards[9].value; accent: Theme.primary; clicked => { root.navigate("deliveries"); } }
-                            StatCard { label: root.dash-cards[10].label; value: root.dash-cards[10].value; accent: Theme.danger; clicked => { root.navigate("deliveries"); } }
-                            StatCard { label: root.dash-cards[11].label; value: root.dash-cards[11].value; accent: Theme.warning; clicked => { root.navigate("deliveries"); } }
+                            StatCard { label: root.dash-cards[12].label; value: root.dash-cards[12].value; accent: Theme.primary; clicked => { root.navigate("deliveries"); } }
+                            StatCard { label: root.dash-cards[13].label; value: root.dash-cards[13].value; accent: Theme.danger; clicked => { root.navigate("deliveries"); } }
+                            StatCard { label: root.dash-cards[14].label; value: root.dash-cards[14].value; accent: Theme.warning; clicked => { root.navigate("deliveries"); } }
                         }
 
-                       // AboutSlint { }
+                        AboutSlint { }
                     }
                 }
 
