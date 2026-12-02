@@ -141,6 +141,39 @@ export struct ReportRow {
     c5: string,
 }
 
+export struct CashAccountRow {
+    id: string,
+    name: string,
+    kind: string,
+    initial-balance: string,
+    current-balance: string,
+    status: string,
+}
+
+export struct CashCategoryRow {
+    id: string,
+    name: string,
+    kind: string,
+    status: string,
+}
+
+export struct CashMovementRow {
+    occurred: string,
+    account: string,
+    category: string,
+    kind: string,
+    amount: string,
+    origin: string,
+    description: string,
+}
+
+export struct CashBucketRow {
+    period: string,
+    income: string,
+    expense: string,
+    net: string,
+}
+
 // ---------- Tema ----------
 export global Theme {
     out property <color> sidebar: #1c2536;

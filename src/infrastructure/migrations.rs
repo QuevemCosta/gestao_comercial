@@ -42,6 +42,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "deliveries",
         sql: include_str!("../../migrations/006_deliveries.sql"),
     },
+    Migration {
+        version: 7,
+        name: "cash_flow",
+        sql: include_str!("../../migrations/007_cash_flow.sql"),
+    },
 ];
 
 /// Versão mais alta que esta build sabe aplicar.

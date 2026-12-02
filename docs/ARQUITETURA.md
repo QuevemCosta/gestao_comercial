@@ -115,6 +115,14 @@ stateDiagram-v2
 - Reatribuir entregador encerra o registro anterior e abre um novo, preservando o histórico completo (`delivery_status_history`, `delivery_schedules`, `delivery_assignments`).
 - Concluir entrega nunca altera o status financeiro da venda.
 
+#### Fluxo de Caixa (`cash_flow.rs`)
+- **Contas (`CashAccount`)**: classificadas em `Cash`, `Bank` ou `Pix`. O `initial_balance` é definido na criação (`>= 0`) e preservado após edição; o saldo atual é derivado de `initial_balance + entradas - saídas`.
+- **Categorias (`CashCategory`)**: classificadas em `Income` (receita) ou `Expense` (despesa), com unicidade `UNIQUE (kind, name COLLATE NOCASE)` e 10 categorias úteis pré-cadastradas na migração `007`.
+- **Movimentações (`CashMovement`)**: imutáveis após gravadas (bloqueio por triggers SQLite), com `amount > 0`, `direction` (`in`/`out`), `kind` (`income`/`expense`/`transfer`) e `origin` (`manual`/`sale_payment`/`rental_payment`).
+  - Transferências entre contas distintas geram **dois movimentos vinculados** pelo mesmo `transfer_group_id` (`out` na origem, `in` no destino, sem categoria) e são desconsideradas nos totais de receita/despesa do resumo operacional.
+  - **Integração automática**: ao registrar um `Payment` de venda ou locação, a mesma `UnitOfWork` lança automaticamente uma entrada de caixa na conta informada ou na conta ativa padrão correspondente à forma de pagamento (`Cash → Caixa`, `Pix → PIX`, `CreditCard/DebitCard → Banco`), vinculando `origin_id` ao `payment.id`.
+  - **Projeção simples**: o resumo lê saldos pendentes de vendas e locações não canceladas para exibir *A receber* e *Projeção simples* (`saldo consolidado + a receber`), sem duplicar responsabilidades de Contas a Receber.
+
 ---
 
 ## 4. Camada de Aplicação (`src/application/`)
@@ -130,8 +138,9 @@ Casos de uso organizados por contexto delimitado:
 | `sales.rs` | `Sales` | Confirmação de pedido em venda, conclusão, cancelamento com estorno, pagamentos e resumo |
 | `rentals.rs` | `Rentals` | Itens locáveis, entrada/baixa auditada, cálculo de disponibilidade, reserva, retirada, devolução, cancelamento e pagamentos |
 | `deliveries.rs` | `Deliveries` | Entregadores, criação por pedido, agendamento, atribuição, transições de status, agendas diária/semanal e painel (janela de 2 h para próximas entregas) |
+| `cash_flow.rs` | `CashFlow` | Contas financeiras, categorias de receita/despesa, lançamentos manuais e transferências vinculadas, integração automática com pagamentos e resumos por dia/semana/mês |
 | `reports.rs` | `Reports` | Montagem das 12 tabelas gerenciais somente leitura (`ReportTable`) |
-| `unit_of_work.rs` | `Transactor` / `UnitOfWork` | Abstração transacional agregando os 14 traits de repositório |
+| `unit_of_work.rs` | `Transactor` / `UnitOfWork` | Abstração transacional agregando os 17 traits de repositório |
 | `clock.rs` | `Clock` / `SystemClock` | Abstração de relógio para controle determinístico de tempo nos testes |
 | `error.rs` | `AppError` | Erros de caso de uso (`Validation`, `NotFound`, `Conflict`, `Storage`) sem vazamento de erros SQLite |
 
@@ -146,7 +155,7 @@ Casos de uso organizados por contexto delimitado:
 - `SqliteUnitOfWork` abre transações com `TransactionBehavior::Immediate` (`BEGIN IMMEDIATE`); ao sofrer drop sem `commit()`, o rollback é automático.
 - Atualizações de estoque aplicam proteção otimista adicional (`WHERE id = ?1 AND stock_quantity = ?4`).
 
-### 5.2. Esquema Relacional (`migrations/001` a `006`)
+### 5.2. Esquema Relacional (`migrations/001` a `007`)
 
 Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constraints espelhando as invariantes do domínio:
 
@@ -158,6 +167,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 | `004_sales_payments.sql` | `sequences`, `sales`, `sale_items`, `payments` | Índice parcial único impedindo estorno duplicado (`ux_stock_movements_reversal`); triggers de imutabilidade em `sales` (`DELETE`), `sale_items` e `payments`; bloqueio de pagamento em venda cancelada |
 | `005_rentals.sql` | `rental_items`, `rentals`, `rental_lines`, `rental_return_events`, recriação de `payments` | `payments` passa a aceitar `sale_id` **ou** `rental_id` (XOR); triggers de imutabilidade em `rental_return_events` e `payments`; bloqueio de pagamento em locação cancelada |
 | `006_deliveries.sql` | `deliverers`, `deliveries`, `delivery_status_history`, `delivery_schedules`, `delivery_assignments` | Índice parcial único para 1 entregador ativo por entrega (`ux_delivery_active_assignment`); triggers de imutabilidade no histórico, encerramento único de atribuições e bloqueio de entregador inativo |
+| `007_cash_flow.sql` | `cash_accounts`, `cash_categories`, `cash_movements` | Seed inicial (3 contas + 10 categorias); `CHECK` de consistência tipo×direção×categoria×origem; índices parciais únicos para origem de pagamento e par de transferência; triggers bloqueando `UPDATE`/`DELETE` em `cash_movements` |
 
 ### 5.3. Configuração, Logs e Backup (`config.rs`, `logging.rs`, `backup.rs`)
 - **Resolução de pasta (`AppConfig::local_default`)**: testa escrita real (`.teste-escrita`) em `<exe_dir>\Dados`; em caso de falha, usa `%LOCALAPPDATA%\GestaoComercial\data` (ou `dados`).
@@ -174,9 +184,9 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 ## 6. Camada de Apresentação (`src/presentation/` e `ui/app.slint`)
 
 - `ui/components.slint`: define structs compartilhadas, tema (`global Theme`) e componentes reutilizáveis (`Card`, `StatCard`, `HelpLabel` com tooltip, `ActionButton`, `InfoRow`, `TableHead`, `ListRow`, etc.).
-- `ui/app.slint`: importa e reexporta os componentes/structs de `components.slint` e define `MainWindow` com navegação lateral de 14 telas.
+- `ui/app.slint`: importa e reexporta os componentes/structs de `components.slint` e define `MainWindow` com navegação lateral de 17 telas.
 - `src/presentation/app.rs`: conecta os callbacks de `MainWindow` ao `Controller` compartilhado via `Rc<RefCell<Controller>>` e gerencia transições de abas e recarga seletiva apenas da tela ativa (`refresh_page`).
-- `src/presentation/controller.rs`, `controller/logistics.rs`, `controller/reports.rs`, `controller/settings.rs`: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
+- `src/presentation/controller.rs`, `controller/logistics.rs`, `controller/cash_flow.rs`, `controller/reports.rs`, `controller/settings.rs`: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
 - `src/presentation/format.rs`: conversão monetária resiliente (`12,50`, `R$ 1.234,56`, `7`, `1.50`) e inteiros.
 
 ---
@@ -185,14 +195,15 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 
 As regras de negócio, casos de uso, persistência SQLite e controladores de tela são testados sem iniciar a janela gráfica, utilizando `Database::open_in_memory()` e implementações de `Clock` fixo ou móvel:
 
-- **Testes unitários em `src/` (65 testes)**: `Money`, `TaxId`, `normalize_phone`, `search_key`, `Product`, `StockOperation`, `Customer`, `Order`, `Sale`, `Payment`, `RentalItem`, `Rental`, `Delivery`, `migrations` e `format`.
-- **Testes de integração em `tests/` (122 testes em 10 suítes)**:
+- **Testes unitários em `src/` (69 testes)**: `Money`, `TaxId`, `normalize_phone`, `search_key`, `Product`, `StockOperation`, `Customer`, `Order`, `Sale`, `Payment`, `RentalItem`, `Rental`, `Delivery`, `CashFlow` (`CashAccount`, `CashMovement`, transferências), `migrations` e `format`.
+- **Testes de integração em `tests/` (131 testes em 11 suítes)**:
   - `foundation.rs` (8): pragmas, WAL, migrações idempotentes, versão futura, rollback/commit.
   - `inventory.rs` (19): categorias, produtos, busca sem acento, escape de wildcards `LIKE`, estoque, triggers de imutabilidade e controle otimista de saldo.
   - `commercial.rs` (18): clientes, validações de documento/endereço e ciclo completo de pedidos.
   - `sales.rs` (14): confirmação atômica, numeração anual, cancelamento com estorno, pagamentos parciais/integrais e imutabilidade no banco.
   - `rentals.rs` (13): capacidade simultânea, períodos adjacentes, atrasos bloqueando disponibilidade, devoluções/danos/perdas, baixas auditadas e pagamentos.
   - `deliveries.rs` (15): entregadores, máquina de estados, agendas, painel, histórico imutável e bloqueio/cascata no cancelamento de vendas.
+  - `cash_flow.rs` (9): seed inicial, contas, categorias, entradas/saídas/transferências vinculadas, imutabilidade no banco, integração automática com pagamentos de vendas e locações, agrupamento diário/semanal/mensal, projeção simples e exportação CSV pelo `Controller`.
   - `presentation.rs` (7), `commercial_screens.rs` (5), `logistics_screens.rs` (4): fluxos completos pelo `Controller` (incluindo exibição de saldo para produtos inativos e 15 indicadores do painel).
   - `reports_settings.rs` (19): geração dos relatórios, validação de períodos, exportação CSV, injeção de `AppConfig`, backup, ordenação cronológica mista, validação de corrupção e round-trip de restauração.
 

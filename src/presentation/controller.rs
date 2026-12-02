@@ -33,6 +33,7 @@ use super::{
     BalanceRow, CategoryRow, CustomerRow, DashCard, ItemRow, MovementRow, OrderRow, PaymentRow,
     ProductRow, SaleRow,
 };
+pub mod cash_flow;
 pub mod logistics;
 pub mod reports;
 pub mod settings;
@@ -1052,13 +1053,25 @@ impl Controller {
         amount: &str,
         notes: &str,
     ) -> Result<String, String> {
+        self.register_payment_in_account(sale_id, method_index, amount, notes, 0)
+    }
+
+    pub fn register_payment_in_account(
+        &mut self,
+        sale_id: &str,
+        method_index: i32,
+        amount: &str,
+        notes: &str,
+        account_index: i32,
+    ) -> Result<String, String> {
         let id = parse_id(sale_id)?;
         let value = parse_money("valor do pagamento", amount)?;
         let method = payment_method_from_index(method_index);
+        let account_id = self.payment_account_id(account_index)?;
         Sales::new(&mut self.db, &self.clock)
-            .register_payment(id, method, value, notes)
+            .register_payment_in_account(id, method, value, notes, account_id)
             .map_err(msg)?;
-        Ok("Pagamento registrado.".to_owned())
+        Ok("Pagamento registrado e lançado no fluxo de caixa.".to_owned())
     }
 }
 

@@ -15,6 +15,7 @@ use crate::domain::repositories::RentalFilter;
 use crate::domain::validation::required_text;
 use crate::domain::value_objects::Money;
 
+use super::cash_flow;
 use super::clock::Clock;
 use super::error::AppError;
 use super::unit_of_work::{Transactor, UnitOfWork};
@@ -294,12 +295,26 @@ impl<S: Transactor> Rentals<'_, S> {
         Ok(rental)
     }
 
+    /// Registra pagamento de locação na conta padrão correspondente à forma de pagamento.
     pub fn register_payment(
         &mut self,
         rental_id: Uuid,
         method: PaymentMethod,
         amount: Money,
         notes: &str,
+    ) -> Result<Payment, AppError> {
+        self.register_payment_in_account(rental_id, method, amount, notes, None)
+    }
+
+    /// Registra pagamento de locação e gera automaticamente a entrada no fluxo de caixa,
+    /// na mesma unidade de trabalho.
+    pub fn register_payment_in_account(
+        &mut self,
+        rental_id: Uuid,
+        method: PaymentMethod,
+        amount: Money,
+        notes: &str,
+        account_id: Option<Uuid>,
     ) -> Result<Payment, AppError> {
         let now = self.clock.now();
         let mut uow = self.store.begin()?;
@@ -316,6 +331,14 @@ impl<S: Transactor> Rentals<'_, S> {
         }
 
         uow.insert_payment(&payment)?;
+
+        let description = if payment.notes().is_empty() {
+            format!("Locação {}", rental.number())
+        } else {
+            format!("Locação {} — {}", rental.number(), payment.notes())
+        };
+        cash_flow::record_payment_inflow(&mut *uow, &payment, account_id, &description)?;
+
         uow.commit()?;
         Ok(payment)
     }

@@ -473,12 +473,30 @@ impl Controller {
         amount: &str,
         notes: &str,
     ) -> Result<String, String> {
+        self.rental_pay_in_account(rental_id, method_index, amount, notes, 0)
+    }
+
+    pub fn rental_pay_in_account(
+        &mut self,
+        rental_id: &str,
+        method_index: i32,
+        amount: &str,
+        notes: &str,
+        account_index: i32,
+    ) -> Result<String, String> {
         let id = parse_id(rental_id)?;
         let value = parse_money("valor do pagamento", amount)?;
+        let account_id = self.payment_account_id(account_index)?;
         Rentals::new(&mut self.db, &self.clock)
-            .register_payment(id, payment_method_from_index(method_index), value, notes)
+            .register_payment_in_account(
+                id,
+                payment_method_from_index(method_index),
+                value,
+                notes,
+                account_id,
+            )
             .map_err(msg)?;
-        Ok("Pagamento registrado.".to_owned())
+        Ok("Pagamento registrado e lançado no fluxo de caixa.".to_owned())
     }
 
     // ----- Entregadores -----

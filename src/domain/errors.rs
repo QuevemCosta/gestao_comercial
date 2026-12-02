@@ -108,6 +108,20 @@ pub enum DomainError {
     AlreadyAssignedToDeliverer,
     #[error("esta atribuição já foi encerrada")]
     AssignmentClosed,
+    #[error("o valor da movimentação deve ser maior que zero")]
+    NonPositiveCashAmount,
+    #[error("conta financeira inativa não pode receber movimentações")]
+    CashAccountInactive,
+    #[error("categoria financeira inativa não pode ser usada")]
+    CashCategoryInactive,
+    #[error("a categoria financeira não corresponde ao tipo de movimentação")]
+    CashCategoryKindMismatch,
+    #[error("a conta de origem e a de destino da transferência devem ser diferentes")]
+    SameTransferAccount,
+    #[error("nenhuma conta financeira ativa disponível para registrar o lançamento")]
+    NoActiveCashAccount,
+    #[error("nenhuma categoria financeira de receita ativa disponível para registrar o lançamento")]
+    NoActiveIncomeCategory,
 }
 
 /// Erros reportados pelos contratos de persistência. A infraestrutura os produz;

@@ -97,6 +97,12 @@ fn conflict_message(message: &str) -> String {
         "já existe um entregador com este CPF".to_owned()
     } else if message.contains("delivery_assignments") {
         "a entrega já possui um entregador ativo".to_owned()
+    } else if message.contains("cash_accounts.name") {
+        "já existe uma conta financeira com este nome".to_owned()
+    } else if message.contains("cash_categories") {
+        "já existe uma categoria financeira com este nome e tipo".to_owned()
+    } else if message.contains("cash_movements") {
+        "este pagamento já foi lançado no fluxo de caixa".to_owned()
     } else {
         "registro duplicado".to_owned()
     }

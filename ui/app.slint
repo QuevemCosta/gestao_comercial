@@ -3,6 +3,7 @@ import {
     DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, ItemRow,
     SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
     DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
+    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow,
     Theme, FormInput, FormChoice, Card, PageHeader, SectionTitle, GroupLabel,
     FieldLabel, HelpLabel, InfoRow, ActionButton, LinkButton, NavItem, ListRow,
     TableHead, StatCard
@@ -11,7 +12,8 @@ import {
 export {
     DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, ItemRow,
     SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
-    DraftLineRow, DelivererRow, DeliveryRow, ReportRow
+    DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
+    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow
 }
 
 // ---------- Janela principal ----------
@@ -127,7 +129,9 @@ export component MainWindow inherits Window {
     in-out property <[PaymentRow]> pay-history: [];
     in-out property <string> pay-amount: "";
     in-out property <int> pay-method-index: 0;
+    in-out property <int> pay-account-index: 0;
     in-out property <string> pay-notes: "";
+    in-out property <[string]> payment-account-options: [];
 
     // ---------- Itens de locação ----------
     in-out property <[RentalItemRow]> rental-items: [];
@@ -166,6 +170,7 @@ export component MainWindow inherits Window {
     in-out property <string> rental-return-notes: "";
     in-out property <string> rental-pay-amount: "";
     in-out property <int> rental-pay-method-index: 0;
+    in-out property <int> rental-pay-account-index: 0;
     in-out property <string> rental-pay-notes: "";
 
     // ---------- Entregadores ----------
@@ -217,6 +222,44 @@ export component MainWindow inherits Window {
     in-out property <[string]> settings-backups: [];
     in-out property <int> settings-backup-index: -1;
     in-out property <bool> settings-restore-confirmed: false;
+
+    // ---------- Fluxo de caixa ----------
+    in-out property <int> cash-tab: 0;
+    in-out property <[DashCard]> cash-cards: [];
+    in-out property <[DashCard]> cash-account-cards: [];
+    in-out property <string> cash-projected-text: "";
+    in-out property <string> cash-filter-from: "";
+    in-out property <string> cash-filter-to: "";
+    in-out property <[string]> cash-account-filter-options: [];
+    in-out property <int> cash-filter-account-index: 0;
+    in-out property <[string]> cash-category-filter-options: [];
+    in-out property <int> cash-filter-category-index: 0;
+    in-out property <int> cash-filter-kind-index: 0;
+    in-out property <int> cash-granularity-index: 0;
+    in-out property <[CashMovementRow]> cash-movements: [];
+    in-out property <[CashBucketRow]> cash-buckets: [];
+
+    in-out property <[string]> cash-account-options: [];
+    in-out property <[string]> cash-movement-category-options: [];
+    in-out property <int> cash-new-kind-index: 0;
+    in-out property <int> cash-new-account-index: 0;
+    in-out property <int> cash-new-to-account-index: 1;
+    in-out property <int> cash-new-category-index: 0;
+    in-out property <string> cash-new-amount: "";
+    in-out property <string> cash-new-occurred: "";
+    in-out property <string> cash-new-description: "";
+
+    in-out property <[CashAccountRow]> cash-accounts: [];
+    in-out property <string> cash-account-id: "";
+    in-out property <string> cash-account-name: "";
+    in-out property <int> cash-account-kind-index: 0;
+    in-out property <string> cash-account-initial: "0,00";
+    in-out property <string> cash-account-notes: "";
+
+    in-out property <[CashCategoryRow]> cash-categories: [];
+    in-out property <string> cash-category-id: "";
+    in-out property <string> cash-category-name: "";
+    in-out property <int> cash-category-kind-index: 0;
 
     // ---------- Callbacks ----------
     callback navigate(string);
@@ -284,6 +327,18 @@ export component MainWindow inherits Window {
     callback export-report();
     callback create-backup();
     callback prepare-restore();
+    callback refresh-cash-flow();
+    callback export-cash-flow();
+    callback cash-movement-kind-changed();
+    callback record-cash-movement();
+    callback new-cash-account();
+    callback select-cash-account(string);
+    callback save-cash-account();
+    callback toggle-cash-account(string);
+    callback new-cash-category();
+    callback select-cash-category(string);
+    callback save-cash-category();
+    callback toggle-cash-category(string);
 
     HorizontalLayout {
         // ---------- Navegação lateral ----------
@@ -291,45 +346,55 @@ export component MainWindow inherits Window {
             width: 220px;
             background: Theme.sidebar;
 
-            VerticalLayout {
-                padding: 16px;
-                spacing: 2px;
+            ScrollView {
+                width: parent.width;
+                height: parent.height;
 
-                Text { text: "Gestão Comercial"; font-size: 18px; font-weight: 700; color: #ffffff; }
-                Text { text: "Controle comercial"; font-size: 12px; color: Theme.sidebar-muted; }
-                Rectangle { height: 16px; }
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 2px;
 
-                GroupLabel { text: "INÍCIO"; }
-                NavItem { label: "Painel"; active: root.page == "dashboard"; clicked => { root.navigate("dashboard"); } }
-                Rectangle { height: 8px; }
+                    Text { text: "Gestão Comercial"; font-size: 18px; font-weight: 700; color: #ffffff; }
+                    Text { text: "Controle comercial"; font-size: 12px; color: Theme.sidebar-muted; }
+                    Rectangle { height: 14px; }
 
-                GroupLabel { text: "COMERCIAL"; }
-                NavItem { label: "Pedidos"; active: root.page == "orders"; clicked => { root.navigate("orders"); } }
-                NavItem { label: "Vendas"; active: root.page == "sales"; clicked => { root.navigate("sales"); } }
-                NavItem { label: "Pagamentos"; active: root.page == "payments"; clicked => { root.navigate("payments"); } }
-                NavItem { label: "Clientes"; active: root.page == "customers"; clicked => { root.navigate("customers"); } }
-                Rectangle { height: 8px; }
+                    GroupLabel { text: "INÍCIO"; }
+                    NavItem { label: "Painel"; active: root.page == "dashboard"; clicked => { root.navigate("dashboard"); } }
+                    Rectangle { height: 8px; }
 
-                GroupLabel { text: "ESTOQUE"; }
-                NavItem { label: "Produtos"; active: root.page == "products"; clicked => { root.navigate("products"); } }
-                NavItem { label: "Categorias"; active: root.page == "categories"; clicked => { root.navigate("categories"); } }
-                NavItem { label: "Estoque"; active: root.page == "stock"; clicked => { root.navigate("stock"); } }
-                Rectangle { height: 8px; }
+                    GroupLabel { text: "COMERCIAL"; }
+                    NavItem { label: "Pedidos"; active: root.page == "orders"; clicked => { root.navigate("orders"); } }
+                    NavItem { label: "Vendas"; active: root.page == "sales"; clicked => { root.navigate("sales"); } }
+                    NavItem { label: "Pagamentos"; active: root.page == "payments"; clicked => { root.navigate("payments"); } }
+                    NavItem { label: "Clientes"; active: root.page == "customers"; clicked => { root.navigate("customers"); } }
+                    Rectangle { height: 8px; }
 
-                GroupLabel { text: "LOCAÇÕES"; }
-                NavItem { label: "Locações"; active: root.page == "rentals"; clicked => { root.navigate("rentals"); } }
-                NavItem { label: "Itens de locação"; active: root.page == "rental-items"; clicked => { root.navigate("rental-items"); } }
-                Rectangle { height: 8px; }
+                    GroupLabel { text: "FLUXO DE CAIXA"; }
+                    NavItem { label: "Fluxo de Caixa"; active: root.page == "cash-flow"; clicked => { root.navigate("cash-flow"); } }
+                    NavItem { label: "Contas"; active: root.page == "cash-accounts"; clicked => { root.navigate("cash-accounts"); } }
+                    NavItem { label: "Categorias fin."; active: root.page == "cash-categories"; clicked => { root.navigate("cash-categories"); } }
+                    Rectangle { height: 8px; }
 
-                GroupLabel { text: "LOGÍSTICA"; }
-                NavItem { label: "Entregas"; active: root.page == "deliveries"; clicked => { root.navigate("deliveries"); } }
-                NavItem { label: "Entregadores"; active: root.page == "deliverers"; clicked => { root.navigate("deliverers"); } }
-                Rectangle { height: 8px; }
+                    GroupLabel { text: "ESTOQUE"; }
+                    NavItem { label: "Produtos"; active: root.page == "products"; clicked => { root.navigate("products"); } }
+                    NavItem { label: "Categorias"; active: root.page == "categories"; clicked => { root.navigate("categories"); } }
+                    NavItem { label: "Estoque"; active: root.page == "stock"; clicked => { root.navigate("stock"); } }
+                    Rectangle { height: 8px; }
 
-                GroupLabel { text: "SISTEMA"; }
-                NavItem { label: "Relatórios"; active: root.page == "reports"; clicked => { root.navigate("reports"); } }
-                NavItem { label: "Configurações"; active: root.page == "settings"; clicked => { root.navigate("settings"); } }
-                Rectangle { vertical-stretch: 1; }
+                    GroupLabel { text: "LOCAÇÕES"; }
+                    NavItem { label: "Locações"; active: root.page == "rentals"; clicked => { root.navigate("rentals"); } }
+                    NavItem { label: "Itens de locação"; active: root.page == "rental-items"; clicked => { root.navigate("rental-items"); } }
+                    Rectangle { height: 8px; }
+
+                    GroupLabel { text: "LOGÍSTICA"; }
+                    NavItem { label: "Entregas"; active: root.page == "deliveries"; clicked => { root.navigate("deliveries"); } }
+                    NavItem { label: "Entregadores"; active: root.page == "deliverers"; clicked => { root.navigate("deliverers"); } }
+                    Rectangle { height: 8px; }
+
+                    GroupLabel { text: "SISTEMA"; }
+                    NavItem { label: "Relatórios"; active: root.page == "reports"; clicked => { root.navigate("reports"); } }
+                    NavItem { label: "Configurações"; active: root.page == "settings"; clicked => { root.navigate("settings"); } }
+                }
             }
         }
 
@@ -1326,6 +1391,16 @@ export component MainWindow inherits Window {
                                                 enabled: root.pay-sale-id != "";
                                             }
                                         }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, dinheiro vai para Caixa, PIX para PIX e cartões para Banco."; }
+                                            FormChoice {
+                                                model: root.payment-account-options;
+                                                current-index <=> root.pay-account-index;
+                                                enabled: root.pay-sale-id != "";
+                                            }
+                                        }
                                     }
                                     VerticalLayout {
                                         spacing: 6px;
@@ -1719,6 +1794,15 @@ export component MainWindow inherits Window {
                                                 FormChoice {
                                                     model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
                                                     current-index <=> root.rental-pay-method-index;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 6px;
+                                                HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, escolhe a conta conforme a forma de pagamento."; }
+                                                FormChoice {
+                                                    model: root.payment-account-options;
+                                                    current-index <=> root.rental-pay-account-index;
                                                 }
                                             }
                                         }
@@ -2427,6 +2511,513 @@ export component MainWindow inherits Window {
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // ================= FLUXO DE CAIXA =================
+                if root.page == "cash-flow" : VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 12px;
+                    PageHeader { heading: "Fluxo de Caixa"; subtitle: "Saldos por conta, extrato imutável, resumo por período e lançamentos"; }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        StatCard { label: root.cash-cards[0].label; value: root.cash-cards[0].value; accent: Theme.primary; }
+                        StatCard { label: root.cash-cards[1].label; value: root.cash-cards[1].value; accent: Theme.success; }
+                        StatCard { label: root.cash-cards[2].label; value: root.cash-cards[2].value; accent: Theme.danger; }
+                        StatCard { label: root.cash-cards[3].label; value: root.cash-cards[3].value; accent: Theme.primary; }
+                        StatCard { label: root.cash-cards[4].label; value: root.cash-cards[4].value; accent: Theme.warning; clicked => { root.navigate("payments"); } }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    text: root.cash-projected-text;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    wrap: word-wrap;
+                                }
+                                ActionButton { text: "Extrato"; primary: root.cash-tab == 0; clicked => { root.cash-tab = 0; } }
+                                ActionButton { text: "Resumo"; primary: root.cash-tab == 1; clicked => { root.cash-tab = 1; } }
+                                ActionButton { text: "Nova movimentação"; primary: root.cash-tab == 2; clicked => { root.cash-tab = 2; } }
+                            }
+                            if root.cash-account-cards.length > 0 : HorizontalLayout {
+                                spacing: 10px;
+                                for acc in root.cash-account-cards : Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 44px;
+                                    border-radius: 6px;
+                                    background: Theme.surface-header;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        Text { text: acc.label; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                        Text { text: acc.value; font-size: 14px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Aba 0: Extrato ---
+                    if root.cash-tab == 0 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        Card {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "De (dd/mm/aaaa)"; }
+                                        FormInput { placeholder-text: "1º dia do mês"; text <=> root.cash-filter-from; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Até (dd/mm/aaaa)"; }
+                                        FormInput { placeholder-text: "Hoje"; text <=> root.cash-filter-to; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Conta"; }
+                                        FormChoice {
+                                            model: root.cash-account-filter-options;
+                                            current-index <=> root.cash-filter-account-index;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Categoria"; }
+                                        FormChoice {
+                                            model: root.cash-category-filter-options;
+                                            current-index <=> root.cash-filter-category-index;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Tipo"; }
+                                        FormChoice {
+                                            model: ["Todos", "Entradas", "Saídas", "Transferências"];
+                                            current-index <=> root.cash-filter-kind-index;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { horizontal-stretch: 1; }
+                                    ActionButton { text: "Filtrar"; primary: true; clicked => { root.refresh-cash-flow(); } }
+                                    ActionButton { text: "Exportar CSV"; clicked => { root.export-cash-flow(); } }
+                                }
+                            }
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 6px;
+                                TableHead {
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text { text: "Data"; width: 120px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Conta"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Categoria"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Tipo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Origem"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Descrição"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Valor"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for row in root.cash-movements : ListRow {
+                                            height: 34px;
+                                            HorizontalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                spacing: 8px;
+                                                Text { text: row.occurred; width: 120px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.account; horizontal-stretch: 1; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.category; horizontal-stretch: 1; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.kind; horizontal-stretch: 1; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.origin; horizontal-stretch: 1; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.description; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.amount; width: 110px; font-weight: 600; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                                            }
+                                        }
+                                        if root.cash-movements.length == 0 : Text {
+                                            text: "Nenhuma movimentação encontrada para os filtros selecionados.";
+                                            horizontal-alignment: center;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Aba 1: Resumo por período ---
+                    if root.cash-tab == 1 : VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        Card {
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    FieldLabel { text: "De (dd/mm/aaaa)"; }
+                                    FormInput { placeholder-text: "1º dia do mês"; text <=> root.cash-filter-from; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    FieldLabel { text: "Até (dd/mm/aaaa)"; }
+                                    FormInput { placeholder-text: "Hoje"; text <=> root.cash-filter-to; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    FieldLabel { text: "Agrupamento"; }
+                                    FormChoice {
+                                        model: ["Diário", "Semanal", "Mensal"];
+                                        current-index <=> root.cash-granularity-index;
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    FieldLabel { text: " "; }
+                                    ActionButton { text: "Atualizar"; primary: true; clicked => { root.refresh-cash-flow(); } }
+                                }
+                            }
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 6px;
+                                SectionTitle { text: "Entradas × Saídas × Resultado (transferências internas desconsideradas)"; font-size: 13px; }
+                                TableHead {
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text { text: "Período"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Entradas"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { text: "Saídas"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { text: "Saldo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for row in root.cash-buckets : ListRow {
+                                            height: 34px;
+                                            HorizontalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                spacing: 8px;
+                                                Text { text: row.period; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; }
+                                                Text { text: row.income; horizontal-stretch: 1; color: Theme.text-success; horizontal-alignment: right; vertical-alignment: center; }
+                                                Text { text: row.expense; horizontal-stretch: 1; color: Theme.text-danger; horizontal-alignment: right; vertical-alignment: center; }
+                                                Text { text: row.net; horizontal-stretch: 1; font-weight: 600; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+                                            }
+                                        }
+                                        if root.cash-buckets.length == 0 : Text {
+                                            text: "Sem receitas ou despesas no período selecionado.";
+                                            horizontal-alignment: center;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Aba 2: Nova movimentação ---
+                    if root.cash-tab == 2 : ScrollView {
+                        vertical-stretch: 1;
+                        Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                SectionTitle { text: "Registrar movimentação manual"; }
+                                Text {
+                                    text: "Movimentações são imutáveis após gravadas. Transferências criam automaticamente a saída na conta de origem e a entrada na conta de destino.";
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel { label: "Tipo"; help: "Entrada (receita), Saída (despesa) ou Transferência entre contas próprias."; }
+                                        FormChoice {
+                                            model: ["Entrada", "Saída", "Transferência"];
+                                            current-index <=> root.cash-new-kind-index;
+                                            selected => { root.cash-movement-kind-changed(); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel {
+                                            label: root.cash-new-kind-index == 2 ? "Conta de origem" : "Conta";
+                                            help: "Conta ativa onde o dinheiro entra ou sai.";
+                                        }
+                                        FormChoice {
+                                            model: root.cash-account-options;
+                                            current-index <=> root.cash-new-account-index;
+                                        }
+                                    }
+                                    if root.cash-new-kind-index == 2 : VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel { label: "Conta de destino"; help: "Conta ativa que receberá o valor transferido."; }
+                                        FormChoice {
+                                            model: root.cash-account-options;
+                                            current-index <=> root.cash-new-to-account-index;
+                                        }
+                                    }
+                                    if root.cash-new-kind-index != 2 : VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel { label: "Categoria"; help: "Classificação da receita ou despesa."; }
+                                        FormChoice {
+                                            model: root.cash-movement-category-options;
+                                            current-index <=> root.cash-new-category-index;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel { label: "Valor (R$)"; help: "Valor positivo. Exemplo: 150,00."; }
+                                        FormInput { placeholder-text: "0,00"; text <=> root.cash-new-amount; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 6px;
+                                        HelpLabel { label: "Data e hora (opcional)"; help: "Formato dd/mm/aaaa hh:mm. Deixe em branco para usar a data e hora atuais."; }
+                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.cash-new-occurred; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    HelpLabel { label: "Descrição"; help: "Motivo ou detalhe do lançamento. Exemplo: Pagamento fornecedor X, Depósito no banco."; }
+                                    FormInput { text <=> root.cash-new-description; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    ActionButton { text: "Registrar movimentação"; primary: true; clicked => { root.record-cash-movement(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ================= CONTAS FINANCEIRAS =================
+                if root.page == "cash-accounts" : VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 12px;
+                    PageHeader { heading: "Contas financeiras"; subtitle: "Caixas, contas bancárias e contas PIX"; }
+
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Card {
+                            horizontal-stretch: 2;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                TableHead {
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text { text: "Conta"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Tipo"; width: 70px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Saldo inicial"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { text: "Saldo atual"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { text: "Situação"; width: 70px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for row in root.cash-accounts : ListRow {
+                                            selected: row.id == root.cash-account-id;
+                                            clicked => { root.select-cash-account(row.id); }
+                                            HorizontalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                spacing: 8px;
+                                                Text { text: row.name; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.kind; width: 70px; color: Theme.text-muted; vertical-alignment: center; }
+                                                Text { text: row.initial-balance; horizontal-stretch: 1; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                                Text { text: row.current-balance; horizontal-stretch: 1; font-weight: 600; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+                                                Text { text: row.status; width: 70px; color: Theme.text-muted; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Card {
+                            horizontal-stretch: 1;
+                            min-width: 280px;
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 8px;
+                                SectionTitle { text: root.cash-account-id == "" ? "Nova conta" : "Editar conta"; }
+                                HelpLabel { label: "Nome"; help: "Exemplo: Caixa Loja, Banco do Brasil, PIX Empresa."; }
+                                FormInput { text <=> root.cash-account-name; }
+                                HelpLabel { label: "Tipo"; help: "Define a natureza da conta (Caixa, Banco ou PIX)."; }
+                                FormChoice {
+                                    model: ["Caixa", "Banco", "PIX"];
+                                    current-index <=> root.cash-account-kind-index;
+                                }
+                                HelpLabel { label: "Saldo inicial (R$)"; help: "Informado apenas no cadastro. Depois disso, o saldo só muda por movimentações."; }
+                                FormInput { text <=> root.cash-account-initial; enabled: root.cash-account-id == ""; }
+                                HelpLabel { label: "Observações"; help: "Opcional. Exemplo: agência/conta ou chave PIX."; }
+                                FormInput { text <=> root.cash-account-notes; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-account(); } }
+                                    ActionButton { text: "Limpar"; clicked => { root.new-cash-account(); } }
+                                }
+                                ActionButton {
+                                    text: "Ativar / desativar";
+                                    enabled: root.cash-account-id != "";
+                                    clicked => { root.toggle-cash-account(root.cash-account-id); }
+                                }
+                                Rectangle { vertical-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+
+                // ================= CATEGORIAS FINANCEIRAS =================
+                if root.page == "cash-categories" : VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 12px;
+                    PageHeader { heading: "Categorias financeiras"; subtitle: "Classificação de receitas e despesas do fluxo de caixa"; }
+
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 14px;
+
+                        Card {
+                            horizontal-stretch: 2;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                TableHead {
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text { text: "Nome"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Tipo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Situação"; width: 80px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for row in root.cash-categories : ListRow {
+                                            selected: row.id == root.cash-category-id;
+                                            clicked => { root.select-cash-category(row.id); }
+                                            HorizontalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                spacing: 8px;
+                                                Text { text: row.name; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                                Text { text: row.kind; horizontal-stretch: 1; color: Theme.text-muted; vertical-alignment: center; }
+                                                Text { text: row.status; width: 80px; color: Theme.text-muted; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Card {
+                            horizontal-stretch: 1;
+                            min-width: 280px;
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 8px;
+                                SectionTitle { text: root.cash-category-id == "" ? "Nova categoria" : "Editar categoria"; }
+                                HelpLabel { label: "Nome"; help: "Exemplo: Combustível, Frete terceirizado, Eventos."; }
+                                FormInput { text <=> root.cash-category-name; }
+                                HelpLabel { label: "Tipo"; help: "Define se a categoria é usada em entradas (Receita) ou saídas (Despesa)."; }
+                                FormChoice {
+                                    model: ["Receita", "Despesa"];
+                                    current-index <=> root.cash-category-kind-index;
+                                    enabled: root.cash-category-id == "";
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-category(); } }
+                                    ActionButton { text: "Limpar"; clicked => { root.new-cash-category(); } }
+                                }
+                                ActionButton {
+                                    text: "Ativar / desativar";
+                                    enabled: root.cash-category-id != "";
+                                    clicked => { root.toggle-cash-category(root.cash-category-id); }
+                                }
+                                Rectangle { vertical-stretch: 1; }
                             }
                         }
                     }

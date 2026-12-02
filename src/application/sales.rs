@@ -8,6 +8,7 @@ use crate::domain::sale::{self, Sale, SaleItem};
 use crate::domain::stock::{StockMovement, StockOperation};
 use crate::domain::value_objects::Money;
 
+use super::cash_flow;
 use super::clock::Clock;
 use super::deliveries;
 use super::error::AppError;
@@ -141,13 +142,27 @@ impl<S: Transactor> Sales<'_, S> {
         Ok(SaleCancellation { sale, received })
     }
 
-    /// Registra um pagamento. Não pode exceder o saldo pendente nem ser feito em venda cancelada.
+    /// Registra um pagamento na conta padrão correspondente à forma de pagamento.
+    /// Não pode exceder o saldo pendente nem ser feito em venda cancelada.
     pub fn register_payment(
         &mut self,
         sale_id: Uuid,
         method: PaymentMethod,
         amount: Money,
         notes: &str,
+    ) -> Result<Payment, AppError> {
+        self.register_payment_in_account(sale_id, method, amount, notes, None)
+    }
+
+    /// Registra um pagamento e gera automaticamente a entrada correspondente no fluxo de caixa,
+    /// tudo na mesma unidade de trabalho.
+    pub fn register_payment_in_account(
+        &mut self,
+        sale_id: Uuid,
+        method: PaymentMethod,
+        amount: Money,
+        notes: &str,
+        account_id: Option<Uuid>,
     ) -> Result<Payment, AppError> {
         let now = self.clock.now();
         let mut uow = self.store.begin()?;
@@ -164,6 +179,14 @@ impl<S: Transactor> Sales<'_, S> {
         }
 
         uow.insert_payment(&payment)?;
+
+        let description = if payment.notes().is_empty() {
+            format!("Venda {}", sale.number())
+        } else {
+            format!("Venda {} — {}", sale.number(), payment.notes())
+        };
+        cash_flow::record_payment_inflow(&mut *uow, &payment, account_id, &description)?;
+
         uow.commit()?;
         Ok(payment)
     }

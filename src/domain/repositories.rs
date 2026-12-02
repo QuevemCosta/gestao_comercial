@@ -2,6 +2,9 @@ use chrono::{NaiveDate, NaiveDateTime};
 use uuid::Uuid;
 
 use super::audit::AuditEntry;
+use super::cash_flow::{
+    CashAccount, CashCategory, CashCategoryKind, CashMovement, CashMovementKind,
+};
 use super::category::Category;
 use super::customer::Customer;
 use super::deliverer::Deliverer;
@@ -190,4 +193,50 @@ pub trait DeliveryRepository {
     fn delivery_history(&self, delivery_id: Uuid) -> Result<DeliveryHistory, RepositoryError>;
     /// Leitura entre agregados: situação da venda gerada a partir do pedido.
     fn sale_status_for_order(&self, order_id: Uuid) -> Result<Option<SaleStatus>, RepositoryError>;
+}
+
+pub trait CashAccountRepository {
+    fn insert_cash_account(&mut self, account: &CashAccount) -> Result<(), RepositoryError>;
+    /// Não altera `initial_balance`: o saldo evolui apenas pelas movimentações.
+    fn update_cash_account(&mut self, account: &CashAccount) -> Result<(), RepositoryError>;
+    fn find_cash_account(&self, id: Uuid) -> Result<Option<CashAccount>, RepositoryError>;
+    fn list_cash_accounts(&self, only_active: bool) -> Result<Vec<CashAccount>, RepositoryError>;
+}
+
+pub trait CashCategoryRepository {
+    fn insert_cash_category(&mut self, category: &CashCategory) -> Result<(), RepositoryError>;
+    fn update_cash_category(&mut self, category: &CashCategory) -> Result<(), RepositoryError>;
+    fn find_cash_category(&self, id: Uuid) -> Result<Option<CashCategory>, RepositoryError>;
+    fn list_cash_categories(
+        &self,
+        kind: Option<CashCategoryKind>,
+        only_active: bool,
+    ) -> Result<Vec<CashCategory>, RepositoryError>;
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CashMovementFilter {
+    /// Intervalo `[from, to)` pela data da movimentação.
+    pub from: Option<NaiveDateTime>,
+    pub to: Option<NaiveDateTime>,
+    pub account_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+    pub kind: Option<CashMovementKind>,
+}
+
+/// Totais de entradas e saídas de uma conta (inclui transferências na direção correspondente).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountMovementTotals {
+    pub account_id: Uuid,
+    pub total_in: super::value_objects::Money,
+    pub total_out: super::value_objects::Money,
+}
+
+pub trait CashMovementRepository {
+    fn insert_cash_movement(&mut self, movement: &CashMovement) -> Result<(), RepositoryError>;
+    fn search_cash_movements(
+        &self,
+        filter: &CashMovementFilter,
+    ) -> Result<Vec<CashMovement>, RepositoryError>;
+    fn account_movement_totals(&self) -> Result<Vec<AccountMovementTotals>, RepositoryError>;
 }

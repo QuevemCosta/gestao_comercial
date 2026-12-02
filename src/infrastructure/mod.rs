@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod cash_flow_store;
 pub mod commercial_store;
 pub mod config;
 pub mod database;

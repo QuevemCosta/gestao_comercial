@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod cash_flow;
 pub mod category;
 pub mod contact;
 pub mod customer;

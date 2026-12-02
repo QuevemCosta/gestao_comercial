@@ -13,6 +13,9 @@ use crate::application::reports::ReportTable;
 use crate::infrastructure::config::AppConfig;
 use crate::infrastructure::database::Database;
 
+use super::controller::cash_flow::{
+    CashAccountForm, CashCategoryForm, CashMovementFilterForm, NewCashMovementForm,
+};
 use super::controller::logistics::{
     DelivererForm, DeliveryView, DraftLine, NewDeliveryForm, RentalForm, RentalItemForm, RentalView,
 };
@@ -43,6 +46,7 @@ pub fn run(db: Database, config: AppConfig) -> Result<(), slint::PlatformError> 
     wire_rentals(&ui, &controller);
     wire_deliverers(&ui, &controller);
     wire_deliveries(&ui, &controller);
+    wire_cash_flow(&ui, &controller);
     wire_reports(&ui, &controller);
     wire_settings(&ui, &controller);
 
@@ -462,15 +466,18 @@ fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let sale_id = ui.get_pay_sale_id();
         let amount = ui.get_pay_amount();
         let method = ui.get_pay_method_index();
+        let account = ui.get_pay_account_index();
         let notes = ui.get_pay_notes();
-        let outcome = c.borrow_mut().register_payment(
+        let outcome = c.borrow_mut().register_payment_in_account(
             sale_id.as_str(),
             method,
             amount.as_str(),
             notes.as_str(),
+            account,
         );
         if outcome.is_ok() {
             ui.set_pay_amount("".into());
+            ui.set_pay_account_index(0);
             ui.set_pay_notes("".into());
         }
         report(&ui, &c, outcome);
@@ -703,16 +710,19 @@ fn wire_rentals(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let Some(ui) = weak.upgrade() else { return };
         let id = ui.get_rental_id();
         let method = ui.get_rental_pay_method_index();
+        let account = ui.get_rental_pay_account_index();
         let amount = ui.get_rental_pay_amount();
         let notes = ui.get_rental_pay_notes();
-        let outcome = c.borrow_mut().rental_pay(
+        let outcome = c.borrow_mut().rental_pay_in_account(
             id.as_str(),
             method,
             amount.as_str(),
             notes.as_str(),
+            account,
         );
         if outcome.is_ok() {
             ui.set_rental_pay_amount("".into());
+            ui.set_rental_pay_account_index(0);
             ui.set_rental_pay_notes("".into());
         }
         report(&ui, &c, outcome);
@@ -890,6 +900,141 @@ fn wire_deliveries(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     });
 }
 
+// ---------- Fluxo de caixa ----------
+
+fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_refresh_cash_flow(move || {
+        if let Some(ui) = weak.upgrade() {
+            report(&ui, &c, Ok("Fluxo de caixa atualizado.".to_owned()));
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_export_cash_flow(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let filter = cash_filter_from_ui(&ui);
+        let outcome = c.borrow_mut().export_cash_movements(&filter);
+        match outcome {
+            Ok(text) => show_message(&ui, &text, false),
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_cash_movement_kind_changed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let kind = ui.get_cash_new_kind_index();
+        match c.borrow_mut().cash_category_options(kind) {
+            Ok(options) => {
+                ui.set_cash_movement_category_options(model(options));
+                ui.set_cash_new_category_index(0);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_record_cash_movement(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let form = new_cash_movement_form_from_ui(&ui);
+        let outcome = c.borrow_mut().record_cash_movement(form);
+        if outcome.is_ok() {
+            ui.set_cash_new_amount("".into());
+            ui.set_cash_new_occurred("".into());
+            ui.set_cash_new_description("".into());
+            ui.set_cash_tab(0);
+        }
+        report(&ui, &c, outcome);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_new_cash_account(move || {
+        if let Some(ui) = weak.upgrade() {
+            clear_cash_account_form(&ui);
+            show_message(&ui, "", false);
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_select_cash_account(move |id: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        match c.borrow_mut().load_cash_account(id.as_str()) {
+            Ok(form) => {
+                fill_cash_account_form(&ui, &form);
+                show_message(&ui, "", false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_save_cash_account(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let form = cash_account_form_from_ui(&ui);
+        let outcome = c.borrow_mut().save_cash_account(form);
+        if outcome.is_ok() {
+            clear_cash_account_form(&ui);
+        }
+        report(&ui, &c, outcome);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_toggle_cash_account(move |id: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        let outcome = c.borrow_mut().toggle_cash_account(id.as_str());
+        report(&ui, &c, outcome);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_new_cash_category(move || {
+        if let Some(ui) = weak.upgrade() {
+            clear_cash_category_form(&ui);
+            show_message(&ui, "", false);
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_select_cash_category(move |id: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        match c.borrow_mut().load_cash_category(id.as_str()) {
+            Ok(form) => {
+                fill_cash_category_form(&ui, &form);
+                show_message(&ui, "", false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_save_cash_category(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let form = cash_category_form_from_ui(&ui);
+        let outcome = c.borrow_mut().save_cash_category(form);
+        if outcome.is_ok() {
+            clear_cash_category_form(&ui);
+        }
+        report(&ui, &c, outcome);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_toggle_cash_category(move |id: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        let outcome = c.borrow_mut().toggle_cash_category(id.as_str());
+        report(&ui, &c, outcome);
+    });
+}
+
 // ---------- Relatórios ----------
 
 fn wire_reports(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
@@ -1030,6 +1175,7 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
             }
         }
         "payments" => {
+            ui.set_payment_account_options(model(c.payment_account_options()?));
             ui.set_balances(model(c.balance_rows()?));
 
             let pay_id = ui.get_pay_sale_id();
@@ -1045,6 +1191,7 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
             c.load_lookups()?;
             ui.set_customer_options(model(c.customer_options()));
             ui.set_rental_item_options(model(c.rental_item_options()?));
+            ui.set_payment_account_options(model(c.payment_account_options()?));
             ui.set_rentals(model(c.rental_rows()?));
 
             let rental_id = ui.get_rental_id();
@@ -1052,6 +1199,31 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
                 let view = c.load_rental(rental_id.as_str())?;
                 set_rental_view(ui, &view);
             }
+        }
+        "cash-flow" => {
+            ui.set_cash_account_filter_options(model(c.cash_account_filter_options()?));
+            ui.set_cash_category_filter_options(model(c.cash_category_filter_options()?));
+            ui.set_cash_account_options(model(c.cash_account_options()?));
+            let kind = ui.get_cash_new_kind_index();
+            ui.set_cash_movement_category_options(model(c.cash_category_options(kind)?));
+
+            let filter = cash_filter_from_ui(ui);
+            let dash = c.cash_flow_dashboard(
+                &filter.from,
+                &filter.to,
+                ui.get_cash_granularity_index(),
+            )?;
+            ui.set_cash_cards(model(dash.cards));
+            ui.set_cash_account_cards(model(dash.account_cards));
+            ui.set_cash_buckets(model(dash.buckets));
+            ui.set_cash_projected_text(dash.projected_text.as_str().into());
+            ui.set_cash_movements(model(c.cash_movement_rows(&filter)?));
+        }
+        "cash-accounts" => {
+            ui.set_cash_accounts(model(c.cash_account_rows()?));
+        }
+        "cash-categories" => {
+            ui.set_cash_categories(model(c.cash_category_rows()?));
         }
         "deliverers" => {
             ui.set_deliverers(model(c.deliverer_rows()?));
@@ -1119,6 +1291,7 @@ fn reset_tabs(ui: &MainWindow) {
     ui.set_order_tab(0);
     ui.set_sale_tab(0);
     ui.set_rental_tab(0);
+    ui.set_cash_tab(0);
 }
 
 fn page_for(key: &str) -> &'static str {
@@ -1131,6 +1304,9 @@ fn page_for(key: &str) -> &'static str {
         "orders" => "orders",
         "sales" => "sales",
         "payments" => "payments",
+        "cash-flow" => "cash-flow",
+        "cash-accounts" => "cash-accounts",
+        "cash-categories" => "cash-categories",
         "rental-items" => "rental-items",
         "rentals" => "rentals",
         "deliverers" => "deliverers",
@@ -1460,4 +1636,74 @@ fn clear_delivery_selection(ui: &MainWindow) {
     ui.set_delivery_received_by("".into());
     ui.set_delivery_note("".into());
     ui.set_delivery_reason("".into());
+}
+
+// ---------- Fluxo de caixa ----------
+
+fn cash_filter_from_ui(ui: &MainWindow) -> CashMovementFilterForm {
+    CashMovementFilterForm {
+        from: ui.get_cash_filter_from().to_string(),
+        to: ui.get_cash_filter_to().to_string(),
+        account_index: ui.get_cash_filter_account_index(),
+        category_index: ui.get_cash_filter_category_index(),
+        kind_index: ui.get_cash_filter_kind_index(),
+    }
+}
+
+fn new_cash_movement_form_from_ui(ui: &MainWindow) -> NewCashMovementForm {
+    NewCashMovementForm {
+        kind_index: ui.get_cash_new_kind_index(),
+        account_index: ui.get_cash_new_account_index(),
+        to_account_index: ui.get_cash_new_to_account_index(),
+        category_index: ui.get_cash_new_category_index(),
+        amount: ui.get_cash_new_amount().to_string(),
+        occurred_at: ui.get_cash_new_occurred().to_string(),
+        description: ui.get_cash_new_description().to_string(),
+    }
+}
+
+fn cash_account_form_from_ui(ui: &MainWindow) -> CashAccountForm {
+    CashAccountForm {
+        id: ui.get_cash_account_id().to_string(),
+        name: ui.get_cash_account_name().to_string(),
+        kind_index: ui.get_cash_account_kind_index(),
+        initial_balance: ui.get_cash_account_initial().to_string(),
+        notes: ui.get_cash_account_notes().to_string(),
+    }
+}
+
+fn fill_cash_account_form(ui: &MainWindow, form: &CashAccountForm) {
+    ui.set_cash_account_id(form.id.as_str().into());
+    ui.set_cash_account_name(form.name.as_str().into());
+    ui.set_cash_account_kind_index(form.kind_index);
+    ui.set_cash_account_initial(form.initial_balance.as_str().into());
+    ui.set_cash_account_notes(form.notes.as_str().into());
+}
+
+fn clear_cash_account_form(ui: &MainWindow) {
+    fill_cash_account_form(
+        ui,
+        &CashAccountForm {
+            initial_balance: "0,00".to_owned(),
+            ..CashAccountForm::default()
+        },
+    );
+}
+
+fn cash_category_form_from_ui(ui: &MainWindow) -> CashCategoryForm {
+    CashCategoryForm {
+        id: ui.get_cash_category_id().to_string(),
+        name: ui.get_cash_category_name().to_string(),
+        kind_index: ui.get_cash_category_kind_index(),
+    }
+}
+
+fn fill_cash_category_form(ui: &MainWindow, form: &CashCategoryForm) {
+    ui.set_cash_category_id(form.id.as_str().into());
+    ui.set_cash_category_name(form.name.as_str().into());
+    ui.set_cash_category_kind_index(form.kind_index);
+}
+
+fn clear_cash_category_form(ui: &MainWindow) {
+    fill_cash_category_form(ui, &CashCategoryForm::default());
 }

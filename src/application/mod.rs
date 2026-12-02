@@ -1,3 +1,4 @@
+pub mod cash_flow;
 pub mod catalog;
 pub mod clock;
 pub mod customers;

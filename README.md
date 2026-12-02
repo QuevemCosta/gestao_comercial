@@ -13,7 +13,8 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 - **Controle de Estoque**: entradas, saídas e ajustes por contagem física com histórico imutável de movimentações, alertas de estoque baixo/zerado e bloqueio contra saldo negativo.
 - **Clientes**: pessoa física ou jurídica, validação de dígitos verificadores de CPF/CNPJ, normalização de telefone/WhatsApp, endereço estruturado e busca por nome (sem acento), documento ou telefone.
 - **Pedidos**: rascunhos editáveis com origem (*WhatsApp*, *Presencial*, *Outro*), modalidade (*Entrega* ou *Retirada*), descontos por item e no pedido, e confirmação atômica em venda.
-- **Vendas e Pagamentos**: numeração sequencial anual (`V-AAAA-NNNN`), baixa automática de estoque na confirmação, estorno automático de estoque no cancelamento, separação entre estado operacional e financeiro, e suporte a pagamentos parciais ou integrais em *Dinheiro*, *PIX*, *Cartão de crédito* e *Cartão de débito*.
+- **Vendas e Pagamentos**: numeração sequencial anual (`V-AAAA-NNNN`), baixa automática de estoque na confirmação, estorno automático de estoque no cancelamento, separação entre estado operacional e financeiro, e suporte a pagamentos parciais ou integrais em *Dinheiro*, *PIX*, *Cartão de crédito* e *Cartão de débito* (com lançamento automático no Fluxo de Caixa).
+- **Fluxo de Caixa (MVP)**: gestão de contas financeiras (*Caixa*, *Banco*, *PIX*) com saldo inicial e saldo atual, categorias de receita e despesa pré-cadastradas e personalizáveis, lançamentos imutáveis de entrada, saída e transferência (dois movimentos vinculados), integração automática com pagamentos de vendas e locações, extrato filtrável com exportação CSV, resumo por dia/semana/mês e projeção simples com valores a receber.
 - **Locações e Itens de Locação**: numeração anual (`L-AAAA-NNNN`), controle de disponibilidade por intervalo `[retirada, devolução)` (locações ativas atrasadas mantêm os itens comprometidos até a devolução), devoluções parciais ou totais com registro de itens devolvidos, danificados e perdidos, entradas/baixas auditadas do acervo e pagamentos próprios.
 - **Entregas e Entregadores**: cadastro de entregadores (com CPF opcional validado), criação de entregas a partir de pedidos confirmados, agendamento e reagendamento com histórico imutável, atribuição/reatribuição de entregadores com histórico, agenda diária e semanal, painel com 9 indicadores logísticos e integração com cancelamento de vendas.
 - **Relatórios Gerenciais (12 relatórios + CSV)**: consultas por período ou situação atual com exportação em CSV UTF-8 com BOM e separador `;` (pronto para abrir no Excel em português).
@@ -93,9 +94,10 @@ Os logs operacionais e erros críticos (incluindo hook de pânico) são gravados
 
 ## Telas e Relatórios
 
-### Navegação (14 telas)
+### Navegação (17 telas)
 - **Início**: Painel.
 - **Comercial**: Pedidos, Vendas, Pagamentos, Clientes.
+- **Fluxo de Caixa**: Fluxo de Caixa (extrato, resumo e lançamentos), Contas, Categorias fin.
 - **Estoque**: Produtos, Categorias, Estoque.
 - **Locações**: Locações, Itens de locação.
 - **Logística**: Entregas, Entregadores.
@@ -155,7 +157,7 @@ gestao_comercial/
 │   └── icon.ico               # Ícone do executável e do instalador
 ├── installer/
 │   └── gestao_comercial.iss   # Script Inno Setup para empacotamento Windows x64
-├── migrations/                # Esquema SQLite versionado (001 a 006)
+├── migrations/                # Esquema SQLite versionado (001 a 007)
 ├── ui/
 │   ├── components.slint       # Structs compartilhadas, tema e componentes reutilizáveis Slint
 │   └── app.slint              # Janela principal (MainWindow) e 14 telas da aplicação
@@ -173,7 +175,7 @@ gestao_comercial/
 
 ### Migrações de Banco de Dados
 
-O esquema usa `PRAGMA user_version` (atualmente na **versão 6**, arquivos `001` a `006` em `migrations/`).
+O esquema usa `PRAGMA user_version` (atualmente na **versão 7**, arquivos `001` a `007` em `migrations/`).
 
 - **Nunca edite migrações já aplicadas.**
 - Toda evolução de esquema deve ser adicionada em um novo arquivo `.sql` numerado sequencialmente e registrada no slice `MIGRATIONS` em `src/infrastructure/migrations.rs`.
