@@ -3,6 +3,7 @@
 
 #define MyAppName "Gestão Comercial"
 #define MyAppVersion "1.0.0"
+#define MyAppPublisher "Quevem Costa"
 #define MyAppExe "gestao_comercial.exe"
 
 [Setup]
@@ -10,7 +11,7 @@
 AppId={{8F3C2B1E-6D4A-4B7E-9C21-5A0F7E3D9B42}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher=Nome da empresa
+AppPublisher={#MyAppPublisher}
 ; Pasta na raiz do disco C, fora de Program Files: os dados precisam ser gravados pelos usuários.
 DefaultDirName=C:\GestaoComercial
 DefaultGroupName={#MyAppName}

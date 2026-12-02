@@ -173,7 +173,8 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 
 ## 6. Camada de Apresentação (`src/presentation/` e `ui/app.slint`)
 
-- `ui/app.slint`: define structs compartilhadas, tema (`global Theme`), componentes reutilizáveis (`Card`, `StatCard`, `HelpLabel` com tooltip, `ActionButton`, `TabBar`, etc.) e `MainWindow` com navegação lateral de 14 telas.
+- `ui/components.slint`: define structs compartilhadas, tema (`global Theme`) e componentes reutilizáveis (`Card`, `StatCard`, `HelpLabel` com tooltip, `ActionButton`, `InfoRow`, `TableHead`, `ListRow`, etc.).
+- `ui/app.slint`: importa e reexporta os componentes/structs de `components.slint` e define `MainWindow` com navegação lateral de 14 telas.
 - `src/presentation/app.rs`: conecta os callbacks de `MainWindow` ao `Controller` compartilhado via `Rc<RefCell<Controller>>` e gerencia transições de abas e recarga seletiva apenas da tela ativa (`refresh_page`).
 - `src/presentation/controller.rs`, `controller/logistics.rs`, `controller/reports.rs`, `controller/settings.rs`: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
 - `src/presentation/format.rs`: conversão monetária resiliente (`12,50`, `R$ 1.234,56`, `7`, `1.50`) e inteiros.

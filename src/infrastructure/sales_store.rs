@@ -1,17 +1,17 @@
-use chrono::NaiveDateTime;
-use rusqlite::types::Type;
 use rusqlite::{params, OptionalExtension, Row};
 use uuid::Uuid;
 
 use crate::domain::errors::RepositoryError;
-use crate::domain::payment::{Payment, PaymentMethod, PaymentTarget};
+use crate::domain::payment::{Payment, PaymentTarget};
 use crate::domain::repositories::{PaymentRepository, SaleFilter, SaleRepository, SequenceRepository};
 use crate::domain::sale::{Sale, SaleItem, SaleStatus};
 use crate::domain::value_objects::Money;
 
 use super::database::SqliteUnitOfWork;
+use super::sqlite_helpers::{
+    format_dt, invalid_value, map_error, parse_dt, parse_uuid, require_one_row, row_to_payment,
+};
 
-const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
 const SELECT_SALE: &str = "SELECT id, number, order_id, customer_id, operational_status, \
@@ -252,96 +252,4 @@ fn row_to_item(row: &Row) -> rusqlite::Result<SaleItem> {
         Money::from_cents(row.get("discount_cents")?),
         parse_uuid(&row.get::<_, String>("stock_movement_id")?)?,
     ))
-}
-
-fn row_to_payment(row: &Row) -> rusqlite::Result<Payment> {
-    let method_raw: String = row.get("method")?;
-    let method = PaymentMethod::parse(&method_raw)
-        .ok_or_else(|| invalid_value("method", &method_raw))?;
-
-    let sale: Option<String> = row.get("sale_id")?;
-    let rental: Option<String> = row.get("rental_id")?;
-    let target = match (sale, rental) {
-        (Some(sale), None) => PaymentTarget::Sale(parse_uuid(&sale)?),
-        (None, Some(rental)) => PaymentTarget::Rental(parse_uuid(&rental)?),
-        _ => return Err(invalid_value("sale_id/rental_id", "referência inválida")),
-    };
-
-    Ok(Payment::restore(
-        parse_uuid(&row.get::<_, String>("id")?)?,
-        target,
-        method,
-        Money::from_cents(row.get("amount_cents")?),
-        parse_dt(&row.get::<_, String>("paid_at")?)?,
-        row.get("notes")?,
-    ))
-}
-
-fn parse_uuid(raw: &str) -> rusqlite::Result<Uuid> {
-    Uuid::parse_str(raw)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn parse_dt(raw: &str) -> rusqlite::Result<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(raw, DATE_FORMAT)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn format_dt(value: NaiveDateTime) -> String {
-    value.format(DATE_FORMAT).to_string()
-}
-
-fn invalid_value(column: &str, value: &str) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(
-        0,
-        Type::Text,
-        format!("valor inválido em {column}: {value}").into(),
-    )
-}
-
-fn require_one_row(changed: usize) -> Result<(), RepositoryError> {
-    if changed == 1 {
-        Ok(())
-    } else {
-        Err(RepositoryError::NotFound)
-    }
-}
-
-/// Converte erros do SQLite. Mensagens de `RAISE` (triggers) chegam à interface
-/// como conflito, com o texto original.
-fn map_error(err: rusqlite::Error) -> RepositoryError {
-    match err {
-        rusqlite::Error::QueryReturnedNoRows => RepositoryError::NotFound,
-        rusqlite::Error::SqliteFailure(failure, Some(message))
-            if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            if message.starts_with("UNIQUE constraint failed") {
-                RepositoryError::Conflict(conflict_message(&message))
-            } else if message.starts_with("CHECK constraint failed")
-                || message.starts_with("NOT NULL constraint failed")
-                || message.starts_with("FOREIGN KEY constraint failed")
-            {
-                RepositoryError::Storage(message)
-            } else {
-                RepositoryError::Conflict(message)
-            }
-        }
-        other => RepositoryError::Storage(other.to_string()),
-    }
-}
-
-fn conflict_message(message: &str) -> String {
-    if message.contains("products.sku") {
-        "já existe um produto com este SKU".to_owned()
-    } else if message.contains("categories.name") {
-        "já existe uma categoria com este nome".to_owned()
-    } else if message.contains("customers.document") {
-        "já existe um cliente com este CPF/CNPJ".to_owned()
-    } else if message.contains("sales.order_id") {
-        "este pedido já foi convertido em venda".to_owned()
-    } else if message.contains("sales.number") {
-        "já existe uma venda com este número".to_owned()
-    } else {
-        "registro duplicado".to_owned()
-    }
 }

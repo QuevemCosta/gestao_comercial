@@ -1,5 +1,3 @@
-use chrono::NaiveDateTime;
-use rusqlite::types::Type;
 use rusqlite::{params, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -9,13 +7,14 @@ use crate::domain::product::{Product, ProductData};
 use crate::domain::repositories::{
     CategoryRepository, ProductFilter, ProductRepository, StockAlert, StockRepository,
 };
-use crate::domain::stock::{MovementKind, PlannedMovement, StockMovement};
+use crate::domain::stock::StockMovement;
 use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 
 use super::database::SqliteUnitOfWork;
-
-const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
+use super::sqlite_helpers::{
+    escape_like, format_dt, map_error, parse_dt, parse_uuid, require_one_row, row_to_movement,
+};
 
 const SELECT_CATEGORY: &str = "SELECT id, name, active, created_at FROM categories";
 
@@ -278,90 +277,4 @@ fn row_to_product(row: &Row) -> rusqlite::Result<Product> {
         parse_dt(&row.get::<_, String>("created_at")?)?,
         parse_dt(&row.get::<_, String>("updated_at")?)?,
     ))
-}
-
-fn row_to_movement(row: &Row) -> rusqlite::Result<StockMovement> {
-    let kind_raw: String = row.get("kind")?;
-    let kind = MovementKind::parse(&kind_raw).ok_or_else(|| invalid_value("kind", &kind_raw))?;
-    let reverses: Option<String> = row.get("reverses_movement_id")?;
-
-    Ok(StockMovement::restore(
-        parse_uuid(&row.get::<_, String>("id")?)?,
-        parse_uuid(&row.get::<_, String>("product_id")?)?,
-        PlannedMovement {
-            kind,
-            delta: row.get("quantity_delta")?,
-            balance_after: row.get("balance_after")?,
-        },
-        row.get("reason")?,
-        reverses.as_deref().map(parse_uuid).transpose()?,
-        parse_dt(&row.get::<_, String>("occurred_at")?)?,
-    ))
-}
-
-/// Escapa os caracteres especiais do LIKE para que sejam tratados como texto comum.
-fn escape_like(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        if matches!(c, '\\' | '%' | '_') {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    escaped
-}
-
-fn parse_uuid(raw: &str) -> rusqlite::Result<Uuid> {
-    Uuid::parse_str(raw)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn parse_dt(raw: &str) -> rusqlite::Result<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(raw, DATE_FORMAT)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn format_dt(value: NaiveDateTime) -> String {
-    value.format(DATE_FORMAT).to_string()
-}
-
-fn invalid_value(column: &str, value: &str) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(
-        0,
-        Type::Text,
-        format!("valor inválido em {column}: {value}").into(),
-    )
-}
-
-fn require_one_row(changed: usize) -> Result<(), RepositoryError> {
-    if changed == 1 {
-        Ok(())
-    } else {
-        Err(RepositoryError::NotFound)
-    }
-}
-
-/// Converte erros do SQLite em erros de repositório. Violações de unicidade
-/// viram `Conflict`, com mensagem compreensível para a interface.
-fn map_error(err: rusqlite::Error) -> RepositoryError {
-    match err {
-        rusqlite::Error::QueryReturnedNoRows => RepositoryError::NotFound,
-        rusqlite::Error::SqliteFailure(failure, Some(message))
-            if failure.code == rusqlite::ErrorCode::ConstraintViolation
-                && message.starts_with("UNIQUE constraint failed") =>
-        {
-            RepositoryError::Conflict(conflict_message(&message))
-        }
-        other => RepositoryError::Storage(other.to_string()),
-    }
-}
-
-fn conflict_message(message: &str) -> String {
-    if message.contains("products.sku") {
-        "já existe um produto com este SKU".to_owned()
-    } else if message.contains("categories.name") {
-        "já existe uma categoria com este nome".to_owned()
-    } else {
-        "registro duplicado".to_owned()
-    }
 }

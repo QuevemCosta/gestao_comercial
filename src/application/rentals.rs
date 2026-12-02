@@ -8,7 +8,7 @@ use crate::domain::errors::DomainError;
 use crate::domain::payment::{status_for, Payment, PaymentMethod, PaymentStatus};
 use crate::domain::rental::{
     available_for, ensure_available, format_rental_number, peak_demand, rental_sequence_name,
-    Commitment, Period, Rental, RentalLine, RentalStatus, ReturnCount, ReturnEntry, ReturnEvent,
+    Commitment, Period, Rental, RentalLine, ReturnCount, ReturnEntry, ReturnEvent,
 };
 use crate::domain::rental_item::{RentalItem, RentalItemData};
 use crate::domain::repositories::RentalFilter;
@@ -413,10 +413,4 @@ fn sum_received(payments: &[Payment]) -> Result<Money, DomainError> {
     payments
         .iter()
         .try_fold(Money::ZERO, |acc, payment| acc.checked_add(payment.amount()))
-}
-
-/// Mantém a importação usada apenas para documentação de tipos públicos.
-#[allow(dead_code)]
-fn _status_marker(status: RentalStatus) -> RentalStatus {
-    status
 }

@@ -157,7 +157,8 @@ gestao_comercial/
 │   └── gestao_comercial.iss   # Script Inno Setup para empacotamento Windows x64
 ├── migrations/                # Esquema SQLite versionado (001 a 006)
 ├── ui/
-│   └── app.slint              # Interface gráfica Slint (tema, componentes e 14 telas)
+│   ├── components.slint       # Structs compartilhadas, tema e componentes reutilizáveis Slint
+│   └── app.slint              # Janela principal (MainWindow) e 14 telas da aplicação
 ├── src/
 │   ├── main.rs                # Bootstrap: config, logs, migração legada, restore, backup diário, UI
 │   ├── lib.rs                 # Raiz da biblioteca (#![deny(unsafe_code)])

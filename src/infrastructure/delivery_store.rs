@@ -1,5 +1,3 @@
-use chrono::NaiveDateTime;
-use rusqlite::types::Type;
 use rusqlite::{params, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -14,8 +12,9 @@ use crate::domain::sale::SaleStatus;
 use crate::domain::value_objects::Money;
 
 use super::database::SqliteUnitOfWork;
-
-const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
+use super::sqlite_helpers::{
+    format_dt, invalid_value, map_error, parse_dt, parse_uuid, require_one_row,
+};
 
 const SELECT_DELIVERER: &str = "SELECT id, name, phone, document, notes, active, created_at, \
     updated_at FROM deliverers";
@@ -433,67 +432,4 @@ fn row_to_assignment(row: &Row) -> rusqlite::Result<DeliveryAssignment> {
 
 fn status_from(raw: &str) -> rusqlite::Result<DeliveryStatus> {
     DeliveryStatus::parse(raw).ok_or_else(|| invalid_value("status", raw))
-}
-
-fn parse_uuid(raw: &str) -> rusqlite::Result<Uuid> {
-    Uuid::parse_str(raw)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn parse_dt(raw: &str) -> rusqlite::Result<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(raw, DATE_FORMAT)
-        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(err)))
-}
-
-fn format_dt(value: NaiveDateTime) -> String {
-    value.format(DATE_FORMAT).to_string()
-}
-
-fn invalid_value(column: &str, value: &str) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(
-        0,
-        Type::Text,
-        format!("valor inválido em {column}: {value}").into(),
-    )
-}
-
-fn require_one_row(changed: usize) -> Result<(), RepositoryError> {
-    if changed == 1 {
-        Ok(())
-    } else {
-        Err(RepositoryError::NotFound)
-    }
-}
-
-fn map_error(err: rusqlite::Error) -> RepositoryError {
-    match err {
-        rusqlite::Error::QueryReturnedNoRows => RepositoryError::NotFound,
-        rusqlite::Error::SqliteFailure(failure, Some(message))
-            if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            if message.starts_with("UNIQUE constraint failed") {
-                RepositoryError::Conflict(conflict_message(&message))
-            } else if message.starts_with("CHECK constraint failed")
-                || message.starts_with("NOT NULL constraint failed")
-                || message.starts_with("FOREIGN KEY constraint failed")
-            {
-                RepositoryError::Storage(message)
-            } else {
-                RepositoryError::Conflict(message)
-            }
-        }
-        other => RepositoryError::Storage(other.to_string()),
-    }
-}
-
-fn conflict_message(message: &str) -> String {
-    if message.contains("deliveries.order_id") {
-        "este pedido já possui uma entrega".to_owned()
-    } else if message.contains("deliverers.document") {
-        "já existe um entregador com este CPF".to_owned()
-    } else if message.contains("delivery_assignments") {
-        "a entrega já possui um entregador ativo".to_owned()
-    } else {
-        "registro duplicado".to_owned()
-    }
 }

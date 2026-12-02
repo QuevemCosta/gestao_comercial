@@ -10,3 +10,4 @@ pub mod migrations;
 pub mod rental_store;
 pub mod report_store;
 pub mod sales_store;
+mod sqlite_helpers;
