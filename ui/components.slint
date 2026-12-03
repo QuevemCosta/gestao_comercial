@@ -522,3 +522,187 @@ export component StatCard inherits Card {
         clicked => { root.clicked(); }
     }
 }
+
+
+// Botão de ação destrutiva com confirmação inline em dois cliques.
+export component ConfirmDangerButton inherits HorizontalLayout {
+    in property <string> label: "Cancelar";
+    in property <string> prompt: "Confirmar esta ação?";
+    in property <string> confirm-label: "Sim, confirmar";
+    in property <bool> enabled: true;
+    in-out property <bool> confirming: false;
+    callback confirmed();
+
+    spacing: 8px;
+    vertical-stretch: 0;
+
+    if !root.confirming : ActionButton {
+        text: root.label;
+        danger: true;
+        enabled: root.enabled;
+        clicked => { root.confirming = true; }
+    }
+
+    if root.confirming : Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.danger;
+        background: Theme.danger-soft;
+        min-height: 44px;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            spacing: 8px;
+
+            Text {
+                text: root.prompt;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text-danger;
+                vertical-alignment: center;
+            }
+            ActionButton {
+                text: root.confirm-label;
+                danger: true;
+                enabled: root.enabled;
+                clicked => {
+                    root.confirming = false;
+                    root.confirmed();
+                }
+            }
+            ActionButton {
+                text: "Não";
+                clicked => { root.confirming = false; }
+            }
+        }
+    }
+}
+
+// Caixa de orientação contextual (aviso ou instrução de próximo passo).
+export component NoticeBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> warning: false;
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.warning ? Theme.warning : Theme.border;
+    background: root.warning ? Theme.warning-soft : Theme.surface-header;
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            font-size: 13px;
+            color: root.warning ? Theme.text-warning : Theme.text-muted;
+        }
+    }
+}
+
+
+// Etiqueta colorida de situação com mapeamento semântico automático pelo rótulo.
+export component StatusBadge inherits Rectangle {
+    in property <string> text;
+
+    property <bool> is-success:
+        root.text == "Ativo"
+        || root.text == "Pago"
+        || root.text == "Concluída"
+        || root.text == "Entregue"
+        || root.text == "Confirmado"
+        || root.text == "Convertido em venda"
+        || root.text == "Entrada"
+        || root.text == "Receita"
+        || root.text == "Transferência (entrada)";
+
+    property <bool> is-danger:
+        root.text == "Atrasada"
+        || root.text == "Cancelada"
+        || root.text == "Cancelado"
+        || root.text == "Sem estoque"
+        || root.text == "Não entregue"
+        || root.text == "Saída"
+        || root.text == "Despesa"
+        || root.text == "Transferência (saída)";
+
+    property <bool> is-warning:
+        root.text == "Pendente"
+        || root.text == "Parcial"
+        || root.text == "Reservada"
+        || root.text == "Agendada"
+        || root.text == "Aguardando agendamento"
+        || root.text == "Estoque baixo"
+        || root.text == "Em elaboração";
+
+    property <bool> is-info:
+        root.text == "Confirmada"
+        || root.text == "Retirada"
+        || root.text == "Saiu para entrega";
+
+    height: 24px;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    background: root.is-success ? Theme.success-soft
+        : root.is-danger ? Theme.danger-soft
+        : root.is-warning ? Theme.warning-soft
+        : root.is-info ? Theme.primary-soft
+        : Theme.surface-header;
+
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.text;
+        font-size: 11px;
+        font-weight: 700;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.is-success ? Theme.text-success
+            : root.is-danger ? Theme.text-danger
+            : root.is-warning ? Theme.text-warning
+            : root.is-info ? Theme.primary
+            : Theme.text-muted;
+    }
+}
+
+// Botão compacto em formato de pílula para chips de filtro e atalhos rápidos de data.
+export component ChipButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    width: label.preferred-width + 20px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.active ? Theme.primary : Theme.border;
+    background: root.active ? Theme.primary-soft : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+
+    label := Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.text;
+        font-size: 12px;
+        font-weight: root.active ? 700 : 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.active ? Theme.primary : Theme.text-muted;
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+}

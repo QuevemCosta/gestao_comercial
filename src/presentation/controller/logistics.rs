@@ -18,14 +18,17 @@ use crate::domain::rental::RentalStatus;
 use crate::domain::rental_item::{RentalItem, RentalItemData};
 use crate::domain::repositories::{DeliveryFilter, OrderFilter, RentalFilter, SaleFilter};
 use crate::domain::sale::SaleStatus;
+use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 use crate::presentation::format::{parse_int, parse_money, plain_money};
 use crate::presentation::{
-    DashCard, DelivererRow, DeliveryRow, DraftLineRow, RentalItemRow, RentalLineRow, RentalRow,
+    BalanceRow, DashCard, DelivererRow, DeliveryRow, DraftLineRow, PaymentRow, RentalItemRow,
+    RentalLineRow, RentalRow,
 };
 
 use super::{
-    card, msg, non_empty, parse_id, payment_label, payment_method_from_index, Controller,
+    card, msg, non_empty, parse_id, payment_label, payment_method_from_index, payment_row,
+    Controller, PaymentView,
 };
 
 // ---------- Formulários e visões ----------
@@ -80,15 +83,32 @@ pub struct NewDeliveryForm {
 
 pub struct RentalView {
     pub title: String,
+    pub status_label: String,
     pub summary: String,
     pub lines: Vec<RentalLineRow>,
     pub line_options: Vec<SharedString>,
+    pub payments: Vec<PaymentRow>,
+    pub can_pickup: bool,
+    pub can_return: bool,
+    pub can_pay: bool,
+    pub remaining_amount: String,
+    pub can_cancel: bool,
+    pub is_closed: bool,
 }
 
 pub struct DeliveryView {
     pub title: String,
+    pub status_label: String,
     pub details: String,
     pub history: Vec<SharedString>,
+    pub can_schedule: bool,
+    pub can_assign: bool,
+    pub can_depart: bool,
+    pub needs_deliverer_to_depart: bool,
+    pub can_complete: bool,
+    pub can_fail: bool,
+    pub can_cancel: bool,
+    pub is_closed: bool,
 }
 
 // ---------- Funções auxiliares ----------
@@ -283,12 +303,40 @@ impl Controller {
     // ----- Locações -----
 
     pub fn rental_rows(&mut self) -> Result<Vec<RentalRow>, String> {
+        self.rental_rows_filtered("", 0)
+    }
+
+    /// Lista locações com busca parcial (número ou cliente) e filtro de situação:
+    /// `0` = Todas, `1` = Atrasadas, `2` = Retiradas, `3` = Reservadas, `4` = Encerradas.
+    pub fn rental_rows_filtered(
+        &mut self,
+        search: &str,
+        status_filter: i32,
+    ) -> Result<Vec<RentalRow>, String> {
+        self.load_lookups()?;
         let summaries = Rentals::new(&mut self.db, &self.clock)
             .list_summaries(&RentalFilter::default())
             .map_err(msg)?;
+        let needle = search_key(search.trim());
+
         let rows = summaries
             .iter()
             .rev()
+            .filter(|summary| match status_filter {
+                1 => summary.late,
+                2 => summary.rental.status() == RentalStatus::Active,
+                3 => summary.rental.status() == RentalStatus::Reserved,
+                4 => summary.rental.status() == RentalStatus::Closed,
+                _ => true,
+            })
+            .filter(|summary| {
+                if needle.is_empty() {
+                    return true;
+                }
+                let number = search_key(summary.rental.number());
+                let customer = search_key(&self.customer_name(summary.rental.customer_id()));
+                number.contains(&needle) || customer.contains(&needle)
+            })
             .map(|summary| {
                 let rental = &summary.rental;
                 let period = rental.period();
@@ -405,15 +453,86 @@ impl Controller {
             summary.outstanding_units,
         );
 
+        let can_pickup = rental.status() == RentalStatus::Reserved;
+        let can_return =
+            rental.status() == RentalStatus::Active && summary.outstanding_units > 0;
+        let can_pay =
+            rental.status() != RentalStatus::Cancelled && summary.balance > Money::ZERO;
+        let can_cancel = rental.status() == RentalStatus::Reserved;
+        let is_closed = matches!(rental.status(), RentalStatus::Closed | RentalStatus::Cancelled);
+
         Ok(RentalView {
             title: format!(
                 "Locação {} — {}",
                 rental.number(),
                 self.customer_name(rental.customer_id())
             ),
+            status_label: status.to_owned(),
             summary: summary_text,
             lines,
             line_options,
+            payments: summary.payments.iter().map(payment_row).collect(),
+            can_pickup,
+            can_return,
+            can_pay,
+            remaining_amount: plain_money(summary.balance),
+            can_cancel,
+            is_closed,
+        })
+    }
+
+    /// Locações não canceladas com saldo pendente, para a tela Pagamentos.
+    pub fn rental_balance_rows(&mut self) -> Result<Vec<BalanceRow>, String> {
+        self.load_lookups()?;
+        let summaries = Rentals::new(&mut self.db, &self.clock)
+            .list_summaries(&RentalFilter::default())
+            .map_err(msg)?;
+
+        let rows = summaries
+            .iter()
+            .filter(|summary| {
+                summary.rental.status() != RentalStatus::Cancelled && summary.balance > Money::ZERO
+            })
+            .map(|summary| {
+                let rental = &summary.rental;
+                BalanceRow {
+                    id: rental.id().to_string().into(),
+                    number: rental.number().into(),
+                    customer: self.customer_name(rental.customer_id()).into(),
+                    total: summary.total.to_string().into(),
+                    balance: summary.balance.to_string().into(),
+                }
+            })
+            .collect();
+        Ok(rows)
+    }
+
+    /// Visão de pagamento de uma locação para a tela Pagamentos.
+    pub fn load_rental_payment_view(&mut self, rental_id: &str) -> Result<PaymentView, String> {
+        self.load_lookups()?;
+        let id = parse_id(rental_id)?;
+        let summary = Rentals::new(&mut self.db, &self.clock)
+            .summary(id)
+            .map_err(msg)?;
+        let has_balance =
+            summary.rental.status() != RentalStatus::Cancelled && summary.balance > Money::ZERO;
+
+        Ok(PaymentView {
+            title: format!(
+                "Locação {} — {}",
+                summary.rental.number(),
+                self.customer_name(summary.rental.customer_id())
+            ),
+            summary: format!(
+                "Total: {} | Recebido: {} | Saldo: {} | Situação: {}",
+                summary.total,
+                summary.received,
+                summary.balance,
+                payment_label(summary.payment_status)
+            ),
+            history: summary.payments.iter().map(payment_row).collect(),
+            has_balance,
+            remaining_amount: plain_money(summary.balance),
         })
     }
 
@@ -464,6 +583,33 @@ impl Controller {
             .register_return(id, vec![input])
             .map_err(msg)?;
         Ok("Devolução registrada.".to_owned())
+    }
+
+    /// Registra a devolução integral em bom estado de todas as unidades pendentes da locação em um clique.
+    pub fn rental_return_all_good(&mut self, rental_id: &str) -> Result<String, String> {
+        let id = parse_id(rental_id)?;
+        let rental = Rentals::new(&mut self.db, &self.clock)
+            .get(id)
+            .map_err(msg)?;
+        let inputs: Vec<ReturnLineInput> = rental
+            .lines()
+            .iter()
+            .filter(|line| line.outstanding() > 0)
+            .map(|line| ReturnLineInput {
+                line_id: line.id(),
+                returned: line.outstanding(),
+                damaged: 0,
+                lost: 0,
+                notes: String::new(),
+            })
+            .collect();
+        if inputs.is_empty() {
+            return Err("não há unidades pendentes para devolver".to_owned());
+        }
+        Rentals::new(&mut self.db, &self.clock)
+            .register_return(id, inputs)
+            .map_err(msg)?;
+        Ok("Todas as unidades devolvidas em bom estado. Locação encerrada.".to_owned())
     }
 
     pub fn rental_pay(
@@ -619,6 +765,20 @@ impl Controller {
         Ok(options)
     }
 
+    /// Retorna o índice do pedido de uma venda na lista de pedidos pendentes de entrega, ou -1.
+    pub fn delivery_order_index_for_sale(&mut self, sale_id: &str) -> Result<i32, String> {
+        let id = parse_id(sale_id)?;
+        let sale = Sales::new(&mut self.db, &self.clock)
+            .get(id)
+            .map_err(msg)?;
+        let orders = self.pending_delivery_orders()?;
+        Ok(orders
+            .iter()
+            .position(|order| order.id() == sale.order_id())
+            .map(|position| position as i32)
+            .unwrap_or(-1))
+    }
+
     fn customer_contact(&self, customer_id: Uuid) -> Option<String> {
         self.customers
             .iter()
@@ -630,6 +790,15 @@ impl Controller {
     }
 
     pub fn create_delivery(&mut self, form: NewDeliveryForm) -> Result<String, String> {
+        let (_, text) = self.create_delivery_and_open(form)?;
+        Ok(text)
+    }
+
+    /// Cria a entrega e devolve `(delivery_id, mensagem)` para abri-la imediatamente na tela.
+    pub fn create_delivery_and_open(
+        &mut self,
+        form: NewDeliveryForm,
+    ) -> Result<(String, String), String> {
         let orders = self.pending_delivery_orders()?;
         let order = usize::try_from(form.order_index)
             .ok()
@@ -647,7 +816,7 @@ impl Controller {
             .map(|text| parse_datetime("agendamento", &text))
             .transpose()?;
 
-        Deliveries::new(&mut self.db, &self.clock)
+        let delivery = Deliveries::new(&mut self.db, &self.clock)
             .create_for_order(
                 order.id(),
                 NewDeliveryInput {
@@ -658,7 +827,10 @@ impl Controller {
                 },
             )
             .map_err(msg)?;
-        Ok("Entrega criada.".to_owned())
+        Ok((
+            delivery.id().to_string(),
+            "Entrega criada. Agora você pode agendar ou atribuir um entregador.".to_owned(),
+        ))
     }
 
     /// `view_index`: 0 = lista geral, 1 = agenda diária, 2 = agenda semanal.
@@ -793,10 +965,33 @@ impl Controller {
             )));
         }
 
+        let has_active_assignment = history.assignments.iter().any(|a| a.is_active());
+        let status = delivery.status();
+        let status_label = delivery_status_text(status).to_owned();
+        let is_closed = delivery.is_closed();
+        let can_schedule = status.can_transition_to(DeliveryStatus::Scheduled);
+        let can_assign = !is_closed;
+        let can_depart =
+            status.can_transition_to(DeliveryStatus::OutForDelivery) && has_active_assignment;
+        let needs_deliverer_to_depart =
+            status == DeliveryStatus::Scheduled && !has_active_assignment;
+        let can_complete = status.can_transition_to(DeliveryStatus::Delivered);
+        let can_fail = status.can_transition_to(DeliveryStatus::NotDelivered);
+        let can_cancel = status.can_transition_to(DeliveryStatus::Cancelled);
+
         Ok(DeliveryView {
             title: format!("Entrega — {}", self.customer_name(delivery.customer_id())),
+            status_label,
             details,
             history: lines,
+            can_schedule,
+            can_assign,
+            can_depart,
+            needs_deliverer_to_depart,
+            can_complete,
+            can_fail,
+            can_cancel,
+            is_closed,
         })
     }
 

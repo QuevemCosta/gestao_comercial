@@ -1,4 +1,4 @@
-import { ScrollView, AboutSlint, CheckBox, Palette } from "std-widgets.slint";
+import { ScrollView, CheckBox, Palette } from "std-widgets.slint";
 import {
     DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, ItemRow,
     SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
@@ -6,7 +6,7 @@ import {
     CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow,
     Theme, FormInput, FormChoice, Card, PageHeader, SectionTitle, GroupLabel,
     FieldLabel, HelpLabel, InfoRow, ActionButton, LinkButton, NavItem, ListRow,
-    TableHead, StatCard
+    TableHead, StatCard, ConfirmDangerButton, NoticeBox, StatusBadge, ChipButton
 } from "components.slint";
 
 export {
@@ -62,14 +62,20 @@ export component MainWindow inherits Window {
     in-out property <string> product-unit: "un";
     in-out property <int> product-category-index: 0;
     in-out property <string> product-stock: "";
+    in-out property <string> product-initial-stock: "0";
 
     // ---------- Estoque ----------
     in-out property <[ProductRow]> stock-items: [];
+    in-out property <string> stock-search: "";
+    in-out property <bool> stock-only-low: false;
     in-out property <string> stock-alert: "";
     in-out property <string> stock-selected-id: "";
     in-out property <string> stock-selected-label: "Selecione um produto na lista";
+    in-out property <int> stock-selected-current: 0;
+    in-out property <int> stock-op-mode: 0;
     in-out property <string> stock-amount: "";
     in-out property <string> stock-reason: "";
+    in-out property <bool> confirm-stock-adjust: false;
     in-out property <[MovementRow]> movements: [];
 
     // ---------- Clientes ----------
@@ -93,6 +99,7 @@ export component MainWindow inherits Window {
     // ---------- Pedidos ----------
     in-out property <[OrderRow]> orders: [];
     in-out property <string> order-search: "";
+    in-out property <int> order-status-filter: 0;
     in-out property <string> order-id: "";
     in-out property <int> order-customer-index: -1;
     in-out property <int> order-origin-index: 0;
@@ -110,23 +117,36 @@ export component MainWindow inherits Window {
     in-out property <string> order-item-quantity: "1";
     in-out property <string> order-item-price: "";
     in-out property <string> order-item-discount: "0,00";
+    in-out property <bool> confirm-cancel-order: false;
 
     // ---------- Vendas ----------
     in-out property <[SaleRow]> sales: [];
     in-out property <string> sale-search: "";
+    in-out property <int> sale-status-filter: 0;
     in-out property <string> sale-id: "";
     in-out property <string> sale-title: "Selecione uma venda";
+    in-out property <string> sale-status: "";
     in-out property <string> sale-totals: "";
     in-out property <[ItemRow]> sale-items: [];
     in-out property <[PaymentRow]> sale-payments: [];
     in-out property <string> sale-cancel-reason: "";
+    in-out property <bool> sale-can-complete: false;
+    in-out property <bool> sale-can-cancel: false;
+    in-out property <bool> sale-can-pay: false;
+    in-out property <bool> sale-can-schedule-delivery: false;
+    in-out property <string> sale-existing-delivery-id: "";
+    in-out property <bool> confirm-cancel-sale: false;
 
     // ---------- Pagamentos ----------
+    in-out property <int> pay-source-tab: 0;
     in-out property <[BalanceRow]> balances: [];
+    in-out property <[BalanceRow]> rental-balances: [];
     in-out property <string> pay-sale-id: "";
-    in-out property <string> pay-title: "Selecione uma venda";
+    in-out property <string> pay-title: "Selecione uma venda ou locação";
     in-out property <string> pay-summary: "";
     in-out property <[PaymentRow]> pay-history: [];
+    in-out property <bool> pay-has-balance: false;
+    in-out property <string> pay-remaining-amount: "";
     in-out property <string> pay-amount: "";
     in-out property <int> pay-method-index: 0;
     in-out property <int> pay-account-index: 0;
@@ -144,16 +164,27 @@ export component MainWindow inherits Window {
     in-out property <string> rental-item-initial: "0";
     in-out property <string> rental-item-units: "";
     in-out property <string> rental-item-reason: "";
+    in-out property <bool> confirm-writeoff-rental-item: false;
 
     // ---------- Locações ----------
     in-out property <[string]> rental-item-options: [];
     in-out property <[RentalRow]> rentals: [];
     in-out property <string> rental-search: "";
+    in-out property <int> rental-status-filter: 0;
     in-out property <string> rental-id: "";
     in-out property <string> rental-title: "Nova locação";
+    in-out property <string> rental-status: "";
     in-out property <string> rental-summary: "";
     in-out property <[RentalLineRow]> rental-lines: [];
     in-out property <[string]> rental-line-options: [];
+    in-out property <[PaymentRow]> rental-payments: [];
+    in-out property <bool> rental-can-pickup: false;
+    in-out property <bool> rental-can-return: false;
+    in-out property <bool> rental-can-pay: false;
+    in-out property <string> rental-remaining-amount: "";
+    in-out property <bool> rental-can-cancel: false;
+    in-out property <bool> rental-is-closed: false;
+    in-out property <bool> confirm-cancel-rental: false;
     in-out property <int> rental-customer-index: -1;
     in-out property <string> rental-pickup: "";
     in-out property <string> rental-expected: "";
@@ -195,8 +226,19 @@ export component MainWindow inherits Window {
     in-out property <string> delivery-new-schedule: "";
     in-out property <string> delivery-id: "";
     in-out property <string> delivery-title: "Nova entrega";
+    in-out property <string> delivery-status: "";
     in-out property <string> delivery-details: "";
     in-out property <[string]> delivery-history: [];
+    in-out property <bool> delivery-can-schedule: false;
+    in-out property <bool> delivery-can-assign: false;
+    in-out property <bool> delivery-can-depart: false;
+    in-out property <bool> delivery-needs-deliverer: false;
+    in-out property <bool> delivery-can-complete: false;
+    in-out property <bool> delivery-can-fail: false;
+    in-out property <bool> delivery-can-cancel: false;
+    in-out property <bool> delivery-is-closed: false;
+    in-out property <bool> confirm-fail-delivery: false;
+    in-out property <bool> confirm-cancel-delivery: false;
     in-out property <string> delivery-schedule-text: "";
     in-out property <int> delivery-deliverer-index: -1;
     in-out property <string> delivery-received-by: "";
@@ -263,15 +305,19 @@ export component MainWindow inherits Window {
 
     // ---------- Callbacks ----------
     callback navigate(string);
+    callback quick-action(string);
     callback new-product();
     callback search-products();
     callback select-product(string);
     callback save-product();
     callback toggle-product(string);
+    callback open-product-stock(string);
+    callback switch-product-tab(int);
     callback new-category();
     callback select-category(string);
     callback save-category();
     callback toggle-category(string);
+    callback search-stock();
     callback select-stock-item(string);
     callback stock-entry();
     callback stock-exit();
@@ -281,6 +327,7 @@ export component MainWindow inherits Window {
     callback select-customer(string);
     callback save-customer();
     callback toggle-customer(string);
+    callback search-orders();
     callback new-order();
     callback select-order(string);
     callback save-order();
@@ -292,7 +339,11 @@ export component MainWindow inherits Window {
     callback select-sale(string);
     callback complete-sale();
     callback cancel-sale();
+    callback open-sale-payment();
+    callback open-sale-delivery();
+    callback switch-payment-source(int);
     callback select-payment-sale(string);
+    callback select-payment-rental(string);
     callback register-payment();
     callback new-rental-item();
     callback select-rental-item(string);
@@ -300,6 +351,8 @@ export component MainWindow inherits Window {
     callback toggle-rental-item(string);
     callback add-rental-units();
     callback write-off-rental-units();
+    callback search-rentals();
+    callback rental-apply-period-preset(string);
     callback new-rental();
     callback select-rental(string);
     callback rental-draft-add();
@@ -308,12 +361,16 @@ export component MainWindow inherits Window {
     callback rental-pick-up();
     callback rental-cancel();
     callback rental-register-return();
+    callback rental-return-all-good();
     callback rental-pay();
     callback new-deliverer();
     callback select-deliverer(string);
     callback save-deliverer();
     callback toggle-deliverer(string);
     callback search-deliveries();
+    callback delivery-apply-day-preset(string);
+    callback delivery-apply-new-schedule-preset(string);
+    callback delivery-apply-schedule-preset(string);
     callback select-delivery(string);
     callback new-delivery();
     callback create-delivery();
@@ -324,10 +381,13 @@ export component MainWindow inherits Window {
     callback fail-delivery();
     callback cancel-delivery();
     callback generate-report();
+    callback report-apply-period-preset(string);
     callback export-report();
     callback create-backup();
     callback prepare-restore();
+    callback switch-cash-tab(int);
     callback refresh-cash-flow();
+    callback cash-apply-period-preset(string);
     callback export-cash-flow();
     callback cash-movement-kind-changed();
     callback record-cash-movement();
@@ -365,19 +425,16 @@ export component MainWindow inherits Window {
                     GroupLabel { text: "COMERCIAL"; }
                     NavItem { label: "Pedidos"; active: root.page == "orders"; clicked => { root.navigate("orders"); } }
                     NavItem { label: "Vendas"; active: root.page == "sales"; clicked => { root.navigate("sales"); } }
-                    NavItem { label: "Pagamentos"; active: root.page == "payments"; clicked => { root.navigate("payments"); } }
+                    NavItem { label: "Recebimentos"; active: root.page == "payments"; clicked => { root.navigate("payments"); } }
                     NavItem { label: "Clientes"; active: root.page == "customers"; clicked => { root.navigate("customers"); } }
                     Rectangle { height: 8px; }
 
-                    GroupLabel { text: "FLUXO DE CAIXA"; }
+                    GroupLabel { text: "FINANCEIRO"; }
                     NavItem { label: "Fluxo de Caixa"; active: root.page == "cash-flow"; clicked => { root.navigate("cash-flow"); } }
-                    NavItem { label: "Contas"; active: root.page == "cash-accounts"; clicked => { root.navigate("cash-accounts"); } }
-                    NavItem { label: "Categorias fin."; active: root.page == "cash-categories"; clicked => { root.navigate("cash-categories"); } }
                     Rectangle { height: 8px; }
 
                     GroupLabel { text: "ESTOQUE"; }
                     NavItem { label: "Produtos"; active: root.page == "products"; clicked => { root.navigate("products"); } }
-                    NavItem { label: "Categorias"; active: root.page == "categories"; clicked => { root.navigate("categories"); } }
                     NavItem { label: "Estoque"; active: root.page == "stock"; clicked => { root.navigate("stock"); } }
                     Rectangle { height: 8px; }
 
@@ -407,25 +464,56 @@ export component MainWindow inherits Window {
                 padding: 24px;
                 spacing: 14px;
 
-                // Banner de mensagens: aparece no topo somente quando há texto.
-                Rectangle {
-                    visible: root.message != "";
-                    height: root.message == "" ? 0px : 42px;
+                // Banner de mensagens: aparece no topo somente quando há texto, cresce com o conteúdo e pode ser fechado.
+                if root.message != "" : Rectangle {
+                    min-height: 44px;
+                    vertical-stretch: 0;
                     border-radius: 8px;
                     border-width: 1px;
                     border-color: root.message-is-error ? Theme.danger : Theme.success;
                     background: root.message-is-error ? Theme.danger-soft : Theme.success-soft;
 
-                    Text {
-                        x: 14px;
-                        width: parent.width - 28px;
-                        height: parent.height;
-                        text: root.message;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: root.message-is-error ? Theme.text-danger : Theme.text-success;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 10px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.message;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: root.message-is-error ? Theme.text-danger : Theme.text-success;
+                        }
+
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            vertical-stretch: 0;
+                            border-radius: 6px;
+                            background: close-msg-touch.has-hover ? Theme.surface : transparent;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "×";
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                color: root.message-is-error ? Theme.text-danger : Theme.text-success;
+                            }
+
+                            close-msg-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => { root.message = ""; }
+                            }
+                        }
                     }
                 }
 
@@ -434,7 +522,20 @@ export component MainWindow inherits Window {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 14px;
-                        PageHeader { heading: "Painel"; subtitle: "Resumo do dia. Clique em um indicador para abrir a tela correspondente."; }
+                        PageHeader { heading: "Painel"; subtitle: "Resumo do dia. Clique em um indicador ou use um atalho rápido abaixo."; }
+
+                        Card {
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+                                ActionButton { text: "+ Novo pedido"; primary: true; clicked => { root.quick-action("new-order"); } }
+                                ActionButton { text: "+ Nova locação"; primary: true; clicked => { root.quick-action("new-rental"); } }
+                                ActionButton { text: "Registrar pagamento"; clicked => { root.quick-action("payments"); } }
+                                ActionButton { text: "+ Nova movimentação"; clicked => { root.quick-action("new-cash-movement"); } }
+                                ActionButton { text: "+ Novo cliente"; clicked => { root.quick-action("new-customer"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
 
                         SectionTitle { text: "Vendas do dia"; }
                         HorizontalLayout {
@@ -473,8 +574,6 @@ export component MainWindow inherits Window {
                             StatCard { label: root.dash-cards[13].label; value: root.dash-cards[13].value; accent: Theme.danger; clicked => { root.navigate("deliveries"); } }
                             StatCard { label: root.dash-cards[14].label; value: root.dash-cards[14].value; accent: Theme.warning; clicked => { root.navigate("deliveries"); } }
                         }
-
-                        AboutSlint { }
                     }
                 }
 
@@ -482,7 +581,21 @@ export component MainWindow inherits Window {
                 if root.page == "products" : VerticalLayout {
                     vertical-stretch: 1;
                     spacing: 12px;
-                    PageHeader { heading: "Produtos"; subtitle: "Cadastro, preços e situação dos produtos"; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        PageHeader { heading: "Produtos"; subtitle: "Cadastro, preços, categorias e situação dos produtos"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        ActionButton {
+                            text: "Produtos";
+                            primary: root.product-tab != 2;
+                            clicked => { root.switch-product-tab(0); }
+                        }
+                        ActionButton {
+                            text: "Categorias";
+                            primary: root.product-tab == 2;
+                            clicked => { root.switch-product-tab(2); }
+                        }
+                    }
 
                     if root.product-tab == 0 : VerticalLayout {
                         vertical-stretch: 1;
@@ -535,7 +648,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.name; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.stock; width: 80px; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.sale-price; width: 120px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 120px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 120px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                         if root.products.length == 0 : Text {
@@ -619,25 +736,39 @@ export component MainWindow inherits Window {
                                     }
                                     HorizontalLayout {
                                         spacing: 16px;
-                                        VerticalLayout {
+                                        if root.product-id == "" : VerticalLayout {
                                             horizontal-stretch: 1;
                                             spacing: 6px;
-                                            HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Não pode ser editada aqui: use a tela Estoque para entradas, saídas e ajustes, assim tudo fica registrado."; }
-                                            Rectangle {
-                                                height: 36px;
-                                                border-radius: 6px;
-                                                border-width: 1px;
-                                                border-color: Theme.border;
-                                                background: Theme.surface-header;
-                                                Text {
-                                                    x: 10px;
-                                                    width: parent.width - 20px;
-                                                    height: parent.height;
-                                                    vertical-alignment: center;
-                                                    overflow: elide;
-                                                    font-weight: 600;
-                                                    color: Theme.text;
-                                                    text: root.product-id == "" ? "Saldo inicial zero" : root.product-stock;
+                                            HelpLabel { label: "Estoque inicial (opcional)"; help: "Se você já tem unidades deste produto, informe aqui para criar automaticamente a entrada inicial no estoque. Deixe 0 se quiser lançar depois."; }
+                                            FormInput { text <=> root.product-initial-stock; }
+                                        }
+                                        if root.product-id != "" : VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Para alterar com histórico completo, use o botão Movimentar estoque."; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Rectangle {
+                                                    horizontal-stretch: 1;
+                                                    height: 36px;
+                                                    border-radius: 6px;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    background: Theme.surface-header;
+                                                    Text {
+                                                        x: 10px;
+                                                        width: parent.width - 20px;
+                                                        height: parent.height;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                        font-weight: 600;
+                                                        color: Theme.text;
+                                                        text: root.product-stock;
+                                                    }
+                                                }
+                                                ActionButton {
+                                                    text: "Movimentar estoque";
+                                                    clicked => { root.open-product-stock(root.product-id); }
                                                 }
                                             }
                                         }
@@ -662,6 +793,79 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if root.product-tab == 2 : HorizontalLayout {
+                        spacing: 16px;
+                        vertical-stretch: 1;
+
+                        Card {
+                            horizontal-stretch: 2;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+                                TableHead {
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        Text { text: "Nome"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Situação"; width: 90px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for row in root.categories : ListRow {
+                                            selected: row.id == root.category-id;
+                                            clicked => { root.select-category(row.id); }
+                                            HorizontalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                Text { text: row.name; horizontal-stretch: 1; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 90px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
+                                            }
+                                        }
+                                        if root.categories.length == 0 : Text {
+                                            text: "Nenhuma categoria cadastrada.";
+                                            horizontal-alignment: center;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Card {
+                            horizontal-stretch: 1;
+                            min-width: 280px;
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 8px;
+                                SectionTitle { text: root.category-id == "" ? "Nova categoria" : "Editar categoria"; }
+                                HelpLabel { label: "Nome"; help: "Nome do grupo. Exemplo: Mesas, Cadeiras, Decoração."; }
+                                FormInput { text <=> root.category-name; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-category(); } }
+                                    ActionButton { text: "Limpar campos"; clicked => { root.new-category(); } }
+                                }
+                                ActionButton {
+                                    text: "Ativar / desativar";
+                                    enabled: root.category-id != "";
+                                    clicked => { root.toggle-category(root.category-id); }
+                                }
+                                Rectangle { vertical-stretch: 1; }
                             }
                         }
                     }
@@ -722,7 +926,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.name; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.document; width: 140px; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.phone; width: 120px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 80px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 80px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                         if root.customers.length == 0 : Text {
@@ -849,12 +1057,26 @@ export component MainWindow inherits Window {
 
                     if root.order-tab == 0 : VerticalLayout {
                         vertical-stretch: 1;
-                        spacing: 12px;
+                        spacing: 10px;
 
                         HorizontalLayout {
                             spacing: 10px;
-                            Rectangle { horizontal-stretch: 1; }
+                            FormInput {
+                                horizontal-stretch: 1;
+                                placeholder-text: "Buscar pedido por cliente ou data";
+                                text <=> root.order-search;
+                                edited => { root.search-orders(); }
+                            }
                             ActionButton { text: "+ Novo pedido"; primary: true; clicked => { root.new-order(); } }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ChipButton { text: "Todos"; active: root.order-status-filter == 0; clicked => { root.order-status-filter = 0; root.search-orders(); } }
+                            ChipButton { text: "Em elaboração"; active: root.order-status-filter == 1; clicked => { root.order-status-filter = 1; root.search-orders(); } }
+                            ChipButton { text: "Confirmados"; active: root.order-status-filter == 2; clicked => { root.order-status-filter = 2; root.search-orders(); } }
+                            ChipButton { text: "Cancelados"; active: root.order-status-filter == 3; clicked => { root.order-status-filter = 3; root.search-orders(); } }
+                            Rectangle { horizontal-stretch: 1; }
                         }
 
                         Card {
@@ -890,7 +1112,11 @@ export component MainWindow inherits Window {
                                                 spacing: 8px;
                                                 Text { text: row.created; width: 130px; vertical-alignment: center; color: Theme.text-muted; font-size: 12px; }
                                                 Text { text: row.customer; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; font-weight: 600; }
-                                                Text { text: row.status; width: 160px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 160px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                                 Text { text: row.total; width: 120px; vertical-alignment: center; color: Theme.text; font-weight: 600; }
                                             }
                                         }
@@ -994,26 +1220,16 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
-                                        HorizontalLayout {
-                                            spacing: 16px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Desconto no pedido"; help: "Desconto em reais aplicado sobre o total dos itens. Exemplo: 10,00. Deixe 0,00 se não houver. Só é possível após incluir itens."; }
-                                                FormInput { text <=> root.order-discount; enabled: root.order-editable; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 2;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Observações"; help: "Combinados com o cliente, como horário ou forma de pagamento. Exemplo: Entregar após as 14h."; }
-                                                FormInput { text <=> root.order-notes; enabled: root.order-editable; }
-                                            }
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            HelpLabel { label: "Observações"; help: "Combinados com o cliente, como horário ou forma de pagamento. Exemplo: Entregar após as 14h."; }
+                                            FormInput { text <=> root.order-notes; enabled: root.order-editable; }
                                         }
 
                                         HorizontalLayout {
                                             spacing: 10px;
                                             ActionButton {
-                                                text: root.order-id == "" ? "Continuar para itens" : "Salvar alterações";
+                                                text: root.order-id == "" ? "Continuar para itens" : "Salvar cabeçalho";
                                                 primary: true;
                                                 enabled: root.order-editable;
                                                 clicked => { root.save-order(); }
@@ -1090,6 +1306,26 @@ export component MainWindow inherits Window {
                                             Rectangle { horizontal-stretch: 1; }
                                         }
 
+                                        if root.order-items.length > 0 && root.order-editable : HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                width: 220px;
+                                                spacing: 6px;
+                                                HelpLabel { label: "Desconto geral no pedido"; help: "Desconto em reais aplicado sobre o total dos itens. Exemplo: 10,00. Clique em Aplicar desconto para atualizar o total."; }
+                                                FormInput { text <=> root.order-discount; enabled: root.order-editable; }
+                                            }
+                                            VerticalLayout {
+                                                spacing: 6px;
+                                                Rectangle { height: 18px; }
+                                                ActionButton {
+                                                    text: "Aplicar desconto";
+                                                    enabled: root.order-editable;
+                                                    clicked => { root.save-order(); }
+                                                }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+
                                         Rectangle {
                                             min-height: 52px;
                                             border-radius: 8px;
@@ -1106,19 +1342,24 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
-                                        HorizontalLayout {
+                                        if !root.order-editable : NoticeBox {
+                                            text: "Este pedido está com situação \"" + root.order-status + "\" e não pode mais ser editado.";
+                                        }
+
+                                        if root.order-editable : HorizontalLayout {
                                             spacing: 10px;
                                             ActionButton {
                                                 text: "Confirmar pedido e gerar venda";
                                                 primary: true;
-                                                enabled: root.order-editable;
+                                                enabled: root.order-items.length > 0;
                                                 clicked => { root.confirm-order(); }
                                             }
-                                            ActionButton {
-                                                text: "Cancelar pedido";
-                                                danger: true;
-                                                enabled: root.order-editable;
-                                                clicked => { root.cancel-order(); }
+                                            ConfirmDangerButton {
+                                                label: "Cancelar pedido";
+                                                prompt: "Cancelar este pedido?";
+                                                confirm-label: "Sim, cancelar";
+                                                confirming <=> root.confirm-cancel-order;
+                                                confirmed => { root.cancel-order(); }
                                             }
                                             Rectangle { horizontal-stretch: 1; }
                                         }
@@ -1144,16 +1385,27 @@ export component MainWindow inherits Window {
 
                     if root.sale-tab == 0 : VerticalLayout {
                         vertical-stretch: 1;
-                        spacing: 12px;
+                        spacing: 10px;
 
                         HorizontalLayout {
                             spacing: 10px;
                             FormInput {
                                 horizontal-stretch: 1;
-                                placeholder-text: "Número exato da venda, ex.: V-2026-0001";
+                                placeholder-text: "Buscar por número da venda ou nome do cliente";
                                 text <=> root.sale-search;
+                                edited => { root.search-sales(); }
                             }
                             ActionButton { text: "Buscar"; clicked => { root.search-sales(); } }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ChipButton { text: "Todas"; active: root.sale-status-filter == 0; clicked => { root.sale-status-filter = 0; root.search-sales(); } }
+                            ChipButton { text: "Com saldo a receber"; active: root.sale-status-filter == 1; clicked => { root.sale-status-filter = 1; root.search-sales(); } }
+                            ChipButton { text: "Confirmadas"; active: root.sale-status-filter == 2; clicked => { root.sale-status-filter = 2; root.search-sales(); } }
+                            ChipButton { text: "Concluídas"; active: root.sale-status-filter == 3; clicked => { root.sale-status-filter = 3; root.search-sales(); } }
+                            ChipButton { text: "Canceladas"; active: root.sale-status-filter == 4; clicked => { root.sale-status-filter = 4; root.search-sales(); } }
+                            Rectangle { horizontal-stretch: 1; }
                         }
 
                         Card {
@@ -1190,9 +1442,17 @@ export component MainWindow inherits Window {
                                                 spacing: 8px;
                                                 Text { text: row.number; width: 130px; vertical-alignment: center; color: Theme.text; font-weight: 600; }
                                                 Text { text: row.customer; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 120px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 120px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                                 Text { text: row.total; width: 110px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.payment; width: 110px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 110px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.payment; }
+                                                }
                                             }
                                         }
                                         if root.sales.length == 0 : Text {
@@ -1250,7 +1510,7 @@ export component MainWindow inherits Window {
                                     Rectangle { height: 1px; background: Theme.border; }
                                     SectionTitle { text: "Pagamentos recebidos"; font-size: 14px; }
                                     if root.sale-payments.length == 0 : Text {
-                                        text: "Nenhum pagamento registrado ainda. Registre recebimentos na tela Pagamentos.";
+                                        text: "Nenhum pagamento registrado ainda.";
                                         font-size: 13px;
                                         color: Theme.text-muted;
                                     }
@@ -1262,29 +1522,50 @@ export component MainWindow inherits Window {
                                     }
 
                                     Rectangle { height: 1px; background: Theme.border; }
-                                    SectionTitle { text: "Ações"; font-size: 14px; }
+                                    SectionTitle { text: "Próximos passos e ações"; font-size: 14px; }
                                     HorizontalLayout {
                                         spacing: 10px;
-                                        ActionButton {
+                                        if root.sale-can-pay : ActionButton {
+                                            text: "Registrar pagamento";
+                                            primary: true;
+                                            clicked => { root.open-sale-payment(); }
+                                        }
+                                        if root.sale-can-schedule-delivery : ActionButton {
+                                            text: "Agendar entrega";
+                                            primary: true;
+                                            clicked => { root.open-sale-delivery(); }
+                                        }
+                                        if root.sale-existing-delivery-id != "" : ActionButton {
+                                            text: "Abrir entrega";
+                                            clicked => { root.open-sale-delivery(); }
+                                        }
+                                        if root.sale-can-complete : ActionButton {
                                             text: "Marcar como concluída";
-                                            enabled: root.sale-id != "";
                                             clicked => { root.complete-sale(); }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
-                                    HelpLabel { label: "Motivo do cancelamento"; help: "Explique por que a venda está sendo cancelada. Exemplo: cliente desistiu da compra. O motivo fica registrado."; }
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        FormInput {
-                                            text <=> root.sale-cancel-reason;
-                                            horizontal-stretch: 1;
-                                            enabled: root.sale-id != "";
-                                        }
-                                        ActionButton {
-                                            text: "Cancelar venda";
-                                            danger: true;
-                                            enabled: root.sale-id != "";
-                                            clicked => { root.cancel-sale(); }
+
+                                    if !root.sale-can-complete && !root.sale-can-cancel : NoticeBox {
+                                        text: "Esta venda está com situação \"" + root.sale-status + "\" e não permite conclusão ou cancelamento.";
+                                    }
+
+                                    if root.sale-can-cancel : VerticalLayout {
+                                        spacing: 8px;
+                                        HelpLabel { label: "Motivo do cancelamento"; help: "Explique por que a venda está sendo cancelada. Exemplo: cliente desistiu da compra. O estoque será estornado automaticamente."; }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            FormInput {
+                                                text <=> root.sale-cancel-reason;
+                                                horizontal-stretch: 1;
+                                            }
+                                            ConfirmDangerButton {
+                                                label: "Cancelar venda";
+                                                prompt: "Cancelar venda e estornar estoque?";
+                                                confirm-label: "Sim, cancelar";
+                                                confirming <=> root.confirm-cancel-sale;
+                                                confirmed => { root.cancel-sale(); }
+                                            }
                                         }
                                     }
                                 }
@@ -1297,7 +1578,7 @@ export component MainWindow inherits Window {
                 if root.page == "payments" : VerticalLayout {
                     vertical-stretch: 1;
                     spacing: 12px;
-                    PageHeader { heading: "Pagamentos"; subtitle: "Vendas com saldo a receber e registro de recebimentos"; }
+                    PageHeader { heading: "Recebimentos"; subtitle: "Vendas e locações com saldo a receber e registro de pagamentos"; }
 
                     HorizontalLayout {
                         spacing: 16px;
@@ -1308,30 +1589,69 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 10px;
-                                SectionTitle { text: "Vendas com saldo a receber"; font-size: 14px; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        text: "Vendas (" + root.balances.length + ")";
+                                        primary: root.pay-source-tab == 0;
+                                        clicked => { root.switch-payment-source(0); }
+                                    }
+                                    ActionButton {
+                                        text: "Locações (" + root.rental-balances.length + ")";
+                                        primary: root.pay-source-tab == 1;
+                                        clicked => { root.switch-payment-source(1); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
                                 ScrollView {
                                     vertical-stretch: 1;
                                     VerticalLayout {
                                         spacing: 2px;
-                                        for row in root.balances : ListRow {
-                                            height: 58px;
-                                            selected: row.id == root.pay-sale-id;
-                                            clicked => { root.select-payment-sale(row.id); }
-                                            VerticalLayout {
-                                                width: parent.width;
-                                                height: parent.height;
-                                                padding-left: 12px;
-                                                padding-right: 12px;
-                                                padding-top: 8px;
-                                                spacing: 2px;
-                                                Text { text: row.number + " · " + row.customer; overflow: elide; font-weight: 700; color: Theme.text; }
-                                                Text { text: "Total " + row.total + " · Falta receber " + row.balance; font-size: 12px; color: Theme.text-muted; }
+                                        if root.pay-source-tab == 0 : VerticalLayout {
+                                            spacing: 2px;
+                                            for row in root.balances : ListRow {
+                                                height: 58px;
+                                                selected: row.id == root.pay-sale-id;
+                                                clicked => { root.select-payment-sale(row.id); }
+                                                VerticalLayout {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    padding-top: 8px;
+                                                    spacing: 2px;
+                                                    Text { text: row.number + " · " + row.customer; overflow: elide; font-weight: 700; color: Theme.text; }
+                                                    Text { text: "Total " + row.total + " · Falta receber " + row.balance; font-size: 12px; color: Theme.text-muted; }
+                                                }
+                                            }
+                                            if root.balances.length == 0 : Text {
+                                                text: "Nenhuma venda com saldo a receber.";
+                                                horizontal-alignment: center;
+                                                color: Theme.text-muted;
                                             }
                                         }
-                                        if root.balances.length == 0 : Text {
-                                            text: "Nenhuma venda com saldo a receber.";
-                                            horizontal-alignment: center;
-                                            color: Theme.text-muted;
+                                        if root.pay-source-tab == 1 : VerticalLayout {
+                                            spacing: 2px;
+                                            for row in root.rental-balances : ListRow {
+                                                height: 58px;
+                                                selected: row.id == root.pay-sale-id;
+                                                clicked => { root.select-payment-rental(row.id); }
+                                                VerticalLayout {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    padding-top: 8px;
+                                                    spacing: 2px;
+                                                    Text { text: row.number + " · " + row.customer; overflow: elide; font-weight: 700; color: Theme.text; }
+                                                    Text { text: "Total " + row.total + " · Falta receber " + row.balance; font-size: 12px; color: Theme.text-muted; }
+                                                }
+                                            }
+                                            if root.rental-balances.length == 0 : Text {
+                                                text: "Nenhuma locação com saldo a receber.";
+                                                horizontal-alignment: center;
+                                                color: Theme.text-muted;
+                                            }
                                         }
                                     }
                                 }
@@ -1346,76 +1666,95 @@ export component MainWindow inherits Window {
                                     padding: 20px;
                                     spacing: 12px;
                                     SectionTitle { text: root.pay-title; wrap: word-wrap; }
-                                    Rectangle {
-                                        min-height: 52px;
-                                        border-radius: 8px;
-                                        background: Theme.surface-header;
-                                        Text {
-                                            x: 14px;
-                                            width: parent.width - 28px;
-                                            height: parent.height;
-                                            vertical-alignment: center;
-                                            wrap: word-wrap;
+                                    if root.pay-sale-id == "" : NoticeBox {
+                                        text: "Selecione uma venda ou locação na lista ao lado para consultar o histórico e registrar recebimentos.";
+                                    }
+                                    if root.pay-sale-id != "" : VerticalLayout {
+                                        spacing: 12px;
+                                        Rectangle {
+                                            min-height: 52px;
+                                            border-radius: 8px;
+                                            background: Theme.surface-header;
+                                            Text {
+                                                x: 14px;
+                                                width: parent.width - 28px;
+                                                height: parent.height;
+                                                vertical-alignment: center;
+                                                wrap: word-wrap;
+                                                font-size: 13px;
+                                                color: Theme.text;
+                                                text: root.pay-summary;
+                                            }
+                                        }
+
+                                        SectionTitle { text: "Pagamentos registrados"; font-size: 13px; }
+                                        if root.pay-history.length == 0 : Text {
+                                            text: "Nenhum pagamento registrado ainda.";
                                             font-size: 13px;
-                                            color: Theme.text;
-                                            text: root.pay-summary;
+                                            color: Theme.text-muted;
                                         }
-                                    }
-
-                                    SectionTitle { text: "Pagamentos registrados"; font-size: 13px; }
-                                    for payment in root.pay-history : HorizontalLayout {
-                                        spacing: 10px;
-                                        Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { text: payment.method; width: 130px; color: Theme.text; vertical-alignment: center; }
-                                        Text { text: payment.amount; font-weight: 600; color: Theme.text; vertical-alignment: center; }
-                                        Text { text: payment.notes; horizontal-stretch: 1; overflow: elide; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                    }
-
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    SectionTitle { text: "Registrar recebimento"; font-size: 13px; }
-                                    HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Valor recebido"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo a receber. Exemplo: 50,00."; }
-                                            FormInput { text <=> root.pay-amount; enabled: root.pay-sale-id != ""; }
+                                        for payment in root.pay-history : HorizontalLayout {
+                                            spacing: 10px;
+                                            Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: payment.method; width: 130px; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: payment.amount; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: payment.notes; horizontal-stretch: 1; overflow: elide; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Forma de pagamento"; help: "Como o cliente pagou: dinheiro, PIX ou cartão. Isso ajuda a conferir o caixa no fim do dia."; }
-                                            FormChoice {
-                                                model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
-                                                current-index <=> root.pay-method-index;
-                                                enabled: root.pay-sale-id != "";
+
+                                        if !root.pay-has-balance : NoticeBox {
+                                            text: "Não há saldo pendente para receber neste registro.";
+                                        }
+
+                                        if root.pay-has-balance : VerticalLayout {
+                                            spacing: 12px;
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            SectionTitle { text: "Registrar recebimento"; font-size: 13px; }
+                                            HorizontalLayout {
+                                                spacing: 14px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Valor recebido"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo a receber. Exemplo: 50,00."; }
+                                                    FormInput { text <=> root.pay-amount; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Forma de pagamento"; help: "Como o cliente pagou: dinheiro, PIX ou cartão. Isso ajuda a conferir o caixa no fim do dia."; }
+                                                    FormChoice {
+                                                        model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
+                                                        current-index <=> root.pay-method-index;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, dinheiro vai para Caixa, PIX para PIX e cartões para Banco."; }
+                                                    FormChoice {
+                                                        model: root.payment-account-options;
+                                                        current-index <=> root.pay-account-index;
+                                                    }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                spacing: 6px;
+                                                HelpLabel { label: "Observação"; help: "Opcional. Exemplo: sinal pago na retirada, ou comprovante PIX nº 123."; }
+                                                FormInput { text <=> root.pay-notes; }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                ActionButton {
+                                                    text: "Registrar recebimento";
+                                                    primary: true;
+                                                    clicked => { root.register-payment(); }
+                                                }
+                                                ActionButton {
+                                                    text: "Usar saldo total (R$ " + root.pay-remaining-amount + ")";
+                                                    clicked => { root.pay-amount = root.pay-remaining-amount; }
+                                                }
+                                                Rectangle { horizontal-stretch: 1; }
                                             }
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, dinheiro vai para Caixa, PIX para PIX e cartões para Banco."; }
-                                            FormChoice {
-                                                model: root.payment-account-options;
-                                                current-index <=> root.pay-account-index;
-                                                enabled: root.pay-sale-id != "";
-                                            }
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        spacing: 6px;
-                                        HelpLabel { label: "Observação"; help: "Opcional. Exemplo: sinal pago na retirada, ou comprovante PIX nº 123."; }
-                                        FormInput { text <=> root.pay-notes; enabled: root.pay-sale-id != ""; }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        ActionButton {
-                                            text: "Registrar recebimento";
-                                            primary: true;
-                                            enabled: root.pay-sale-id != "";
-                                            clicked => { root.register-payment(); }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
                                     }
                                 }
                             }
@@ -1473,7 +1812,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.category; width: 120px; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.total; width: 80px; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.price; width: 90px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 70px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 70px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                         if root.rental-items.length == 0 : Text {
@@ -1530,11 +1873,13 @@ export component MainWindow inherits Window {
                                             enabled: root.rental-item-id != "";
                                             clicked => { root.add-rental-units(); }
                                         }
-                                        ActionButton {
-                                            text: "Dar baixa";
-                                            danger: true;
+                                        ConfirmDangerButton {
+                                            label: "Dar baixa";
+                                            prompt: "Confirmar baixa?";
+                                            confirm-label: "Sim";
                                             enabled: root.rental-item-id != "";
-                                            clicked => { root.write-off-rental-units(); }
+                                            confirming <=> root.confirm-writeoff-rental-item;
+                                            confirmed => { root.write-off-rental-units(); }
                                         }
                                     }
                                 }
@@ -1551,12 +1896,27 @@ export component MainWindow inherits Window {
 
                     if root.rental-tab == 0 : VerticalLayout {
                         vertical-stretch: 1;
-                        spacing: 12px;
+                        spacing: 10px;
 
                         HorizontalLayout {
                             spacing: 10px;
-                            Rectangle { horizontal-stretch: 1; }
+                            FormInput {
+                                horizontal-stretch: 1;
+                                placeholder-text: "Buscar por número da locação ou cliente";
+                                text <=> root.rental-search;
+                                edited => { root.search-rentals(); }
+                            }
                             ActionButton { text: "+ Nova locação"; primary: true; clicked => { root.new-rental(); } }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ChipButton { text: "Todas"; active: root.rental-status-filter == 0; clicked => { root.rental-status-filter = 0; root.search-rentals(); } }
+                            ChipButton { text: "Atrasadas"; active: root.rental-status-filter == 1; clicked => { root.rental-status-filter = 1; root.search-rentals(); } }
+                            ChipButton { text: "Retiradas"; active: root.rental-status-filter == 2; clicked => { root.rental-status-filter = 2; root.search-rentals(); } }
+                            ChipButton { text: "Reservadas"; active: root.rental-status-filter == 3; clicked => { root.rental-status-filter = 3; root.search-rentals(); } }
+                            ChipButton { text: "Encerradas"; active: root.rental-status-filter == 4; clicked => { root.rental-status-filter = 4; root.search-rentals(); } }
+                            Rectangle { horizontal-stretch: 1; }
                         }
 
                         Card {
@@ -1594,7 +1954,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.number; width: 130px; font-weight: 600; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.customer; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.period; width: 220px; font-size: 12px; overflow: elide; vertical-alignment: center; color: Theme.text-muted; }
-                                                Text { text: row.status; width: 110px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 110px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                                 Text { text: row.balance; width: 100px; vertical-alignment: center; color: Theme.text; }
                                             }
                                         }
@@ -1645,18 +2009,26 @@ export component MainWindow inherits Window {
                                             }
                                         }
                                         HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: "Atalhos de período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                            ChipButton { text: "Hoje (08h → 18h)"; clicked => { root.rental-apply-period-preset("today"); } }
+                                            ChipButton { text: "Amanhã (08h → 18h)"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
+                                            ChipButton { text: "Próximas 24h"; clicked => { root.rental-apply-period-preset("24h"); } }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                        HorizontalLayout {
                                             spacing: 16px;
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 6px;
                                                 HelpLabel { label: "Retirada"; help: "Data e hora em que o cliente leva os itens. Formato: dd/mm/aaaa hh:mm. Exemplo: 21/11/2026 08:00."; }
-                                                FormInput { text <=> root.rental-pickup; }
+                                                FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-pickup; }
                                             }
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 6px;
                                                 HelpLabel { label: "Devolução prevista"; help: "Data e hora combinadas para devolver. Exemplo: 21/11/2026 20:00. Após este horário, a locação aparece como atrasada se não houver devolução."; }
-                                                FormInput { text <=> root.rental-expected; }
+                                                FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-expected; }
                                             }
                                         }
 
@@ -1734,90 +2106,144 @@ export component MainWindow inherits Window {
                                             Text { text: "Pendentes " + line.outstanding; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                                         }
 
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Retirada"; font-size: 14px; }
-                                        HorizontalLayout {
+                                        if root.rental-is-closed && !root.rental-can-pay : NoticeBox {
+                                            text: "Esta locação está com situação \"" + root.rental-status + "\" e não possui ações pendentes.";
+                                        }
+
+                                        if root.rental-can-pickup : VerticalLayout {
                                             spacing: 10px;
-                                            ActionButton { text: "Marcar como retirada"; primary: true; clicked => { root.rental-pick-up(); } }
-                                            Rectangle { horizontal-stretch: 1; }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            SectionTitle { text: "Próximo passo: Retirada"; font-size: 14px; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                ActionButton { text: "Marcar como retirada"; primary: true; clicked => { root.rental-pick-up(); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
                                         }
 
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Devolução"; font-size: 14px; }
-                                        HelpLabel { label: "Linha do item"; help: "Escolha qual item está sendo devolvido, caso a locação tenha mais de um."; }
-                                        FormChoice { model: root.rental-line-options; current-index <=> root.rental-return-line-index; }
-                                        HorizontalLayout {
-                                            spacing: 14px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Devolvidas em bom estado"; help: "Quantidade que voltou sem problemas. Exemplo: 28."; }
-                                                FormInput { text <=> root.rental-return-returned; }
+                                        if root.rental-can-return : VerticalLayout {
+                                            spacing: 10px;
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                SectionTitle { text: "Devolução"; font-size: 14px; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                ActionButton {
+                                                    text: "Devolver tudo em bom estado";
+                                                    primary: true;
+                                                    clicked => { root.rental-return-all-good(); }
+                                                }
                                             }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Danificadas"; help: "Voltaram, mas com avaria. Ficam disponíveis para locação até você dar baixa."; }
-                                                FormInput { text <=> root.rental-return-damaged; }
+                                            Text {
+                                                text: "Ou registre devolução parcial / com avarias e perdas por item abaixo:";
+                                                font-size: 12px;
+                                                color: Theme.text-muted;
                                             }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Perdidas"; help: "Não voltaram. Exemplo: 1. Elas saem do estoque de locação."; }
-                                                FormInput { text <=> root.rental-return-lost; }
-                                            }
-                                        }
-                                        VerticalLayout {
-                                            spacing: 6px;
-                                            HelpLabel { label: "Observações sobre danos"; help: "Descreva a avaria, se houver. Exemplo: pé quebrado na cadeira nº 5."; }
-                                            FormInput { placeholder-text: "Opcional"; text <=> root.rental-return-notes; }
-                                        }
-                                        HorizontalLayout {
-                                            ActionButton { text: "Registrar devolução"; primary: true; clicked => { root.rental-register-return(); } }
-                                            Rectangle { horizontal-stretch: 1; }
-                                        }
-
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Pagamento"; font-size: 14px; }
-                                        HorizontalLayout {
-                                            spacing: 14px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Valor recebido"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo. Exemplo: 50,00."; }
-                                                FormInput { text <=> root.rental-pay-amount; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Forma de pagamento"; help: "Como o cliente pagou: dinheiro, PIX ou cartão."; }
-                                                FormChoice {
-                                                    model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
-                                                    current-index <=> root.rental-pay-method-index;
+                                            HelpLabel { label: "Linha do item"; help: "Escolha qual item está sendo devolvido, caso a locação tenha mais de um."; }
+                                            FormChoice { model: root.rental-line-options; current-index <=> root.rental-return-line-index; }
+                                            HorizontalLayout {
+                                                spacing: 14px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Devolvidas em bom estado"; help: "Quantidade que voltou sem problemas. Exemplo: 28."; }
+                                                    FormInput { text <=> root.rental-return-returned; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Danificadas"; help: "Voltaram, mas com avaria. Ficam disponíveis para locação até você dar baixa."; }
+                                                    FormInput { text <=> root.rental-return-damaged; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Perdidas"; help: "Não voltaram. Exemplo: 1. Elas saem do estoque de locação."; }
+                                                    FormInput { text <=> root.rental-return-lost; }
                                                 }
                                             }
                                             VerticalLayout {
-                                                horizontal-stretch: 1;
                                                 spacing: 6px;
-                                                HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, escolhe a conta conforme a forma de pagamento."; }
-                                                FormChoice {
-                                                    model: root.payment-account-options;
-                                                    current-index <=> root.rental-pay-account-index;
-                                                }
+                                                HelpLabel { label: "Observações sobre danos"; help: "Descreva a avaria, se houver. Exemplo: pé quebrado na cadeira nº 5."; }
+                                                FormInput { placeholder-text: "Opcional"; text <=> root.rental-return-notes; }
                                             }
-                                        }
-                                        HorizontalLayout {
-                                            ActionButton { text: "Registrar pagamento"; primary: true; clicked => { root.rental-pay(); } }
-                                            Rectangle { horizontal-stretch: 1; }
+                                            HorizontalLayout {
+                                                ActionButton { text: "Registrar devolução"; primary: true; clicked => { root.rental-register-return(); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
                                         }
 
                                         Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Cancelamento"; font-size: 14px; }
-                                        HelpLabel { label: "Motivo do cancelamento"; help: "Só é possível cancelar uma locação que ainda não foi retirada. Exemplo: cliente desistiu."; }
-                                        HorizontalLayout {
+                                        SectionTitle { text: "Pagamentos recebidos"; font-size: 14px; }
+                                        if root.rental-payments.length == 0 : Text {
+                                            text: "Nenhum pagamento registrado ainda.";
+                                            font-size: 13px;
+                                            color: Theme.text-muted;
+                                        }
+                                        for payment in root.rental-payments : HorizontalLayout {
                                             spacing: 10px;
-                                            FormInput { text <=> root.rental-cancel-reason; horizontal-stretch: 1; }
-                                            ActionButton { text: "Cancelar locação"; danger: true; clicked => { root.rental-cancel(); } }
+                                            Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: payment.method; width: 130px; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: payment.amount; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: payment.notes; horizontal-stretch: 1; overflow: elide; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                        }
+
+                                        if root.rental-can-pay : VerticalLayout {
+                                            spacing: 10px;
+                                            HorizontalLayout {
+                                                spacing: 14px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Valor recebido"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo. Exemplo: 50,00."; }
+                                                    FormInput { text <=> root.rental-pay-amount; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Forma de pagamento"; help: "Como o cliente pagou: dinheiro, PIX ou cartão."; }
+                                                    FormChoice {
+                                                        model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
+                                                        current-index <=> root.rental-pay-method-index;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, escolhe a conta conforme a forma de pagamento."; }
+                                                    FormChoice {
+                                                        model: root.payment-account-options;
+                                                        current-index <=> root.rental-pay-account-index;
+                                                    }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                ActionButton { text: "Registrar pagamento"; primary: true; clicked => { root.rental-pay(); } }
+                                                ActionButton {
+                                                    text: "Usar saldo total (R$ " + root.rental-remaining-amount + ")";
+                                                    clicked => { root.rental-pay-amount = root.rental-remaining-amount; }
+                                                }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
+                                        }
+
+                                        if root.rental-can-cancel : VerticalLayout {
+                                            spacing: 10px;
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            SectionTitle { text: "Cancelamento"; font-size: 14px; }
+                                            HelpLabel { label: "Motivo do cancelamento"; help: "Só é possível cancelar uma locação que ainda não foi retirada. Exemplo: cliente desistiu."; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                FormInput { text <=> root.rental-cancel-reason; horizontal-stretch: 1; }
+                                                ConfirmDangerButton {
+                                                    label: "Cancelar locação";
+                                                    prompt: "Cancelar esta locação?";
+                                                    confirm-label: "Sim, cancelar";
+                                                    confirming <=> root.confirm-cancel-rental;
+                                                    confirmed => { root.rental-cancel(); }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1872,7 +2298,11 @@ export component MainWindow inherits Window {
                                                 spacing: 8px;
                                                 Text { text: row.name; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.phone; width: 120px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 70px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 70px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                         if root.deliverers.length == 0 : Text {
@@ -1921,7 +2351,16 @@ export component MainWindow inherits Window {
                 if root.page == "deliveries" : VerticalLayout {
                     vertical-stretch: 1;
                     spacing: 12px;
-                    PageHeader { heading: "Entregas"; subtitle: "Agenda, atribuição de entregadores e acompanhamento das entregas"; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        PageHeader { heading: "Entregas"; subtitle: "Agenda, atribuição de entregadores e acompanhamento das entregas"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        if root.delivery-id != "" : ActionButton {
+                            text: "+ Nova entrega";
+                            primary: true;
+                            clicked => { root.new-delivery(); }
+                        }
+                    }
 
                     Card {
                         height: 84px;
@@ -1951,6 +2390,7 @@ export component MainWindow inherits Window {
                                     FormChoice {
                                         model: ["Lista", "Agenda diária", "Agenda semanal"];
                                         current-index <=> root.delivery-view-index;
+                                        selected => { root.search-deliveries(); }
                                     }
                                     FormInput {
                                         placeholder-text: "Data dd/mm/aaaa (vazio = hoje)";
@@ -1959,12 +2399,18 @@ export component MainWindow inherits Window {
                                     }
                                     ActionButton { text: "Atualizar"; clicked => { root.search-deliveries(); } }
                                 }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    ChipButton { text: "Hoje"; clicked => { root.delivery-apply-day-preset("today"); } }
+                                    ChipButton { text: "Amanhã"; clicked => { root.delivery-apply-day-preset("tomorrow"); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
                                 ScrollView {
                                     vertical-stretch: 1;
                                     VerticalLayout {
                                         spacing: 2px;
                                         for row in root.deliveries : ListRow {
-                                            height: 58px;
+                                            height: 60px;
                                             selected: row.id == root.delivery-id;
                                             clicked => { root.select-delivery(row.id); }
                                             VerticalLayout {
@@ -1972,11 +2418,16 @@ export component MainWindow inherits Window {
                                                 height: parent.height;
                                                 padding-left: 12px;
                                                 padding-right: 12px;
-                                                padding-top: 8px;
-                                                spacing: 2px;
-                                                Text { text: row.customer + " · " + row.schedule; overflow: elide; font-weight: 700; color: Theme.text; }
+                                                padding-top: 6px;
+                                                padding-bottom: 6px;
+                                                spacing: 4px;
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    Text { text: row.customer + " · " + row.schedule; horizontal-stretch: 1; overflow: elide; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                                                    StatusBadge { text: row.status; width: 145px; }
+                                                }
                                                 Text {
-                                                    text: row.status + " · " + row.deliverer + " · taxa " + row.fee;
+                                                    text: row.deliverer + " · taxa " + row.fee;
                                                     font-size: 12px;
                                                     overflow: elide;
                                                     color: Theme.text-muted;
@@ -2020,8 +2471,16 @@ export component MainWindow inherits Window {
                                             horizontal-stretch: 2;
                                             spacing: 6px;
                                             HelpLabel { label: "Agendamento"; help: "Opcional. Data e hora combinadas. Formato: dd/mm/aaaa hh:mm. Se deixar em branco, agende depois."; }
-                                            FormInput { text <=> root.delivery-new-schedule; }
+                                            FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-new-schedule; }
                                         }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                        ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-new-schedule-preset("in-1h"); } }
+                                        ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-new-schedule-preset("today-18"); } }
+                                        ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-new-schedule-preset("tomorrow-09"); } }
+                                        Rectangle { horizontal-stretch: 1; }
                                     }
                                     HelpLabel { label: "Observações"; help: "Instruções para o entregador. Exemplo: portão azul, ligar antes de chegar."; }
                                     FormInput { text <=> root.delivery-new-notes; }
@@ -2065,52 +2524,91 @@ export component MainWindow inherits Window {
                                         color: Theme.text-muted;
                                     }
 
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    HelpLabel { label: "Agendar ou reagendar"; help: "Formato: dd/mm/aaaa hh:mm. Exemplo: 22/11/2026 09:00. Reagendar mantém o histórico das datas anteriores."; }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        FormInput { text <=> root.delivery-schedule-text; horizontal-stretch: 1; }
-                                        ActionButton { text: "Agendar"; clicked => { root.schedule-delivery(); } }
+                                    if root.delivery-is-closed : NoticeBox {
+                                        text: "Esta entrega está finalizada (\"" + root.delivery-status + "\") e não possui mais ações disponíveis.";
                                     }
 
-                                    HelpLabel { label: "Entregador"; help: "Quem vai levar a entrega. Só entregadores ativos aparecem na lista."; }
-                                    HorizontalLayout {
+                                    if root.delivery-can-schedule : VerticalLayout {
                                         spacing: 8px;
-                                        FormChoice {
-                                            model: root.deliverer-options;
-                                            current-index <=> root.delivery-deliverer-index;
-                                            horizontal-stretch: 1;
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HelpLabel { label: "Agendar ou reagendar"; help: "Formato: dd/mm/aaaa hh:mm. Exemplo: 22/11/2026 09:00. Reagendar mantém o histórico das datas anteriores."; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-schedule-preset("in-1h"); } }
+                                            ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-schedule-preset("today-18"); } }
+                                            ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-schedule-preset("tomorrow-09"); } }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
-                                        ActionButton { text: "Atribuir"; clicked => { root.assign-delivery(); } }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-schedule-text; horizontal-stretch: 1; }
+                                            ActionButton { text: "Agendar"; primary: true; clicked => { root.schedule-delivery(); } }
+                                        }
                                     }
-                                    HorizontalLayout {
+
+                                    if root.delivery-can-assign : VerticalLayout {
+                                        spacing: 8px;
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HelpLabel { label: "Entregador"; help: "Quem vai levar a entrega. Só entregadores ativos aparecem na lista."; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            FormChoice {
+                                                model: root.deliverer-options;
+                                                current-index <=> root.delivery-deliverer-index;
+                                                horizontal-stretch: 1;
+                                            }
+                                            ActionButton { text: "Atribuir"; clicked => { root.assign-delivery(); } }
+                                        }
+                                    }
+
+                                    if root.delivery-needs-deliverer : NoticeBox {
+                                        warning: true;
+                                        text: "Atribua um entregador acima para liberar o botão \"Marcar como saiu para entrega\".";
+                                    }
+
+                                    if root.delivery-can-depart : HorizontalLayout {
                                         ActionButton { text: "Marcar como saiu para entrega"; primary: true; clicked => { root.depart-delivery(); } }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
 
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    HelpLabel { label: "Quem recebeu"; help: "Nome de quem recebeu a entrega. Exemplo: Ana Paula."; }
-                                    HorizontalLayout {
+                                    if root.delivery-can-complete : VerticalLayout {
                                         spacing: 8px;
-                                        FormInput { text <=> root.delivery-received-by; }
-                                        FormInput { placeholder-text: "Observações (opcional)"; text <=> root.delivery-note; }
-                                    }
-                                    HorizontalLayout {
-                                        ActionButton { text: "Marcar como entregue"; primary: true; clicked => { root.complete-delivery(); } }
-                                        Rectangle { horizontal-stretch: 1; }
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HelpLabel { label: "Quem recebeu"; help: "Nome de quem recebeu a entrega. Exemplo: Ana Paula."; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            FormInput { text <=> root.delivery-received-by; }
+                                            FormInput { placeholder-text: "Observações (opcional)"; text <=> root.delivery-note; }
+                                        }
+                                        HorizontalLayout {
+                                            ActionButton { text: "Marcar como entregue"; primary: true; clicked => { root.complete-delivery(); } }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
                                     }
 
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    HelpLabel { label: "Motivo (se não entregue ou cancelada)"; help: "Explique o problema. Exemplo: cliente ausente no endereço."; }
-                                    FormInput { text <=> root.delivery-reason; }
-                                    HorizontalLayout {
+                                    if root.delivery-can-fail || root.delivery-can-cancel : VerticalLayout {
                                         spacing: 8px;
-                                        ActionButton { text: "Marcar como não entregue"; danger: true; clicked => { root.fail-delivery(); } }
-                                        ActionButton { text: "Cancelar entrega"; danger: true; clicked => { root.cancel-delivery(); } }
-                                    }
-                                    HorizontalLayout {
-                                        ActionButton { text: "Nova entrega"; clicked => { root.new-delivery(); } }
-                                        Rectangle { horizontal-stretch: 1; }
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HelpLabel { label: "Motivo (não entrega ou cancelamento)"; help: "Explique o problema. Exemplo: cliente ausente no endereço."; }
+                                        FormInput { text <=> root.delivery-reason; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            if root.delivery-can-fail : ConfirmDangerButton {
+                                                label: "Marcar como não entregue";
+                                                prompt: "Registrar não entrega?";
+                                                confirm-label: "Sim";
+                                                confirming <=> root.confirm-fail-delivery;
+                                                confirmed => { root.fail-delivery(); }
+                                            }
+                                            if root.delivery-can-cancel : ConfirmDangerButton {
+                                                label: "Cancelar entrega";
+                                                prompt: "Cancelar esta entrega?";
+                                                confirm-label: "Sim, cancelar";
+                                                confirming <=> root.confirm-cancel-delivery;
+                                                confirmed => { root.cancel-delivery(); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
                                     }
                                 }
                             }
@@ -2148,6 +2646,17 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 10px;
+                                FormInput {
+                                    placeholder-text: "Buscar produto por nome ou SKU";
+                                    text <=> root.stock-search;
+                                    edited => { root.search-stock(); }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ChipButton { text: "Todos"; active: !root.stock-only-low; clicked => { root.stock-only-low = false; root.search-stock(); } }
+                                    ChipButton { text: "Estoque baixo ou zerado"; active: root.stock-only-low; clicked => { root.stock-only-low = true; root.search-stock(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
                                 TableHead {
                                     HorizontalLayout {
                                         width: parent.width;
@@ -2158,7 +2667,7 @@ export component MainWindow inherits Window {
                                         Text { text: "SKU"; width: 90px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { text: "Nome"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { text: "Estoque"; width: 70px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { text: "Situação"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Situação"; width: 115px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                     }
                                 }
                                 ScrollView {
@@ -2177,7 +2686,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.sku; width: 90px; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.name; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
                                                 Text { text: row.stock; width: 70px; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 110px; vertical-alignment: center; color: Theme.text; }
+                                                VerticalLayout {
+                                                    width: 115px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                         if root.stock-items.length == 0 : Text {
@@ -2199,27 +2712,74 @@ export component MainWindow inherits Window {
                                     spacing: 8px;
 
                                     SectionTitle { text: root.stock-selected-label; wrap: word-wrap; }
-                                    HelpLabel { label: "Quantidade"; help: "Entrada e saída: quantidade movimentada. Ajuste: contagem física atual. Exemplo: 5."; }
-                                    FormInput { text <=> root.stock-amount; }
-                                    HelpLabel { label: "Motivo"; help: "Obrigatório. Exemplo: compra fornecedor X, venda balcão, contagem mensal."; }
-                                    FormInput { text <=> root.stock-reason; }
-                                    HorizontalLayout {
+                                    if root.stock-selected-id == "" : NoticeBox {
+                                        text: "Selecione um produto na lista ao lado para registrar entradas, saídas ou ajuste de inventário.";
+                                    }
+                                    if root.stock-selected-id != "" : VerticalLayout {
                                         spacing: 8px;
-                                        ActionButton {
-                                            text: "Entrada";
-                                            primary: true;
-                                            enabled: root.stock-selected-id != "";
-                                            clicked => { root.stock-entry(); }
+                                        Text {
+                                            text: "Saldo atual: " + root.stock-selected-current + " unidade(s)";
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: Theme.primary;
                                         }
-                                        ActionButton {
-                                            text: "Saída";
-                                            enabled: root.stock-selected-id != "";
-                                            clicked => { root.stock-exit(); }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                text: "Entrada (+)";
+                                                primary: root.stock-op-mode == 0;
+                                                clicked => { root.stock-op-mode = 0; root.confirm-stock-adjust = false; }
+                                            }
+                                            ActionButton {
+                                                text: "Saída (-)";
+                                                primary: root.stock-op-mode == 1;
+                                                clicked => { root.stock-op-mode = 1; root.confirm-stock-adjust = false; }
+                                            }
+                                            ActionButton {
+                                                text: "Ajuste (inventário)";
+                                                primary: root.stock-op-mode == 2;
+                                                clicked => { root.stock-op-mode = 2; root.confirm-stock-adjust = false; }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
-                                        ActionButton {
-                                            text: "Ajuste";
-                                            enabled: root.stock-selected-id != "";
-                                            clicked => { root.stock-adjust(); }
+
+                                        if root.stock-op-mode == 2 : NoticeBox {
+                                            warning: true;
+                                            text: "Atenção: o ajuste SUBSTITUI o saldo atual (" + root.stock-selected-current + ") pela nova contagem física informada abaixo. Para somar ou subtrair, use Entrada (+) ou Saída (-).";
+                                        }
+
+                                        HelpLabel {
+                                            label: root.stock-op-mode == 0 ? "Quantidade a adicionar"
+                                                : root.stock-op-mode == 1 ? "Quantidade a retirar"
+                                                : "Nova contagem física total";
+                                            help: root.stock-op-mode == 0 ? "Quantas unidades estão entrando no estoque (serão somadas ao saldo atual)."
+                                                : root.stock-op-mode == 1 ? "Quantas unidades estão saindo do estoque (serão subtraídas do saldo atual)."
+                                                : "Quantidade real contada na prateleira. O saldo atual será substituído por este número.";
+                                        }
+                                        FormInput { text <=> root.stock-amount; }
+                                        HelpLabel { label: "Motivo"; help: "Obrigatório. Exemplo: compra fornecedor X, avaria, contagem mensal."; }
+                                        FormInput { text <=> root.stock-reason; }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            if root.stock-op-mode == 0 : ActionButton {
+                                                text: "Registrar entrada";
+                                                primary: true;
+                                                clicked => { root.stock-entry(); }
+                                            }
+                                            if root.stock-op-mode == 1 : ActionButton {
+                                                text: "Registrar saída";
+                                                primary: true;
+                                                clicked => { root.stock-exit(); }
+                                            }
+                                            if root.stock-op-mode == 2 : ConfirmDangerButton {
+                                                label: "Aplicar ajuste";
+                                                prompt: "Substituir saldo (" + root.stock-selected-current + ") pela contagem?";
+                                                confirm-label: "Sim, ajustar";
+                                                confirming <=> root.confirm-stock-adjust;
+                                                confirmed => { root.stock-adjust(); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
                                     }
 
@@ -2258,82 +2818,6 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // ================= CATEGORIAS =================
-                if root.page == "categories" : VerticalLayout {
-                    vertical-stretch: 1;
-                    spacing: 14px;
-                    PageHeader { heading: "Categorias"; subtitle: "Organização dos produtos por grupo"; }
-
-                    HorizontalLayout {
-                        spacing: 16px;
-                        vertical-stretch: 1;
-
-                        Card {
-                            horizontal-stretch: 2;
-                            VerticalLayout {
-                                padding: 14px;
-                                spacing: 10px;
-                                TableHead {
-                                    HorizontalLayout {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        Text { text: "Nome"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { text: "Situação"; width: 90px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    }
-                                }
-                                ScrollView {
-                                    vertical-stretch: 1;
-                                    VerticalLayout {
-                                        spacing: 2px;
-                                        for row in root.categories : ListRow {
-                                            selected: row.id == root.category-id;
-                                            clicked => { root.select-category(row.id); }
-                                            HorizontalLayout {
-                                                width: parent.width;
-                                                height: parent.height;
-                                                padding-left: 12px;
-                                                padding-right: 12px;
-                                                Text { text: row.name; horizontal-stretch: 1; vertical-alignment: center; color: Theme.text; }
-                                                Text { text: row.status; width: 90px; vertical-alignment: center; color: Theme.text; }
-                                            }
-                                        }
-                                        if root.categories.length == 0 : Text {
-                                            text: "Nenhuma categoria cadastrada.";
-                                            horizontal-alignment: center;
-                                            color: Theme.text-muted;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Card {
-                            horizontal-stretch: 1;
-                            min-width: 280px;
-                            VerticalLayout {
-                                padding: 18px;
-                                spacing: 8px;
-                                SectionTitle { text: root.category-id == "" ? "Nova categoria" : "Editar categoria"; }
-                                HelpLabel { label: "Nome"; help: "Nome do grupo. Exemplo: Mesas, Cadeiras, Decoração."; }
-                                FormInput { text <=> root.category-name; }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-category(); } }
-                                    ActionButton { text: "Limpar campos"; clicked => { root.new-category(); } }
-                                }
-                                ActionButton {
-                                    text: "Ativar / desativar";
-                                    enabled: root.category-id != "";
-                                    clicked => { root.toggle-category(root.category-id); }
-                                }
-                                Rectangle { vertical-stretch: 1; }
-                            }
-                        }
-                    }
-                }
-
                 // ================= RELATÓRIOS =================
                 if root.page == "reports" : VerticalLayout {
                     vertical-stretch: 1;
@@ -2367,6 +2851,15 @@ export component MainWindow inherits Window {
                                     HelpLabel { label: "Até"; help: "Data final. Formato: dd/mm/aaaa. Deixe em branco para incluir até hoje."; }
                                     FormInput { placeholder-text: "dd/mm/aaaa"; text <=> root.report-to; }
                                 }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Período rápido:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                ChipButton { text: "Hoje"; clicked => { root.report-apply-period-preset("today"); } }
+                                ChipButton { text: "7 dias"; clicked => { root.report-apply-period-preset("7days"); } }
+                                ChipButton { text: "Este mês"; clicked => { root.report-apply-period-preset("this-month"); } }
+                                ChipButton { text: "Mês anterior"; clicked => { root.report-apply-period-preset("last-month"); } }
+                                Rectangle { horizontal-stretch: 1; }
                             }
                             HorizontalLayout {
                                 spacing: 10px;
@@ -2536,7 +3029,7 @@ export component MainWindow inherits Window {
                             padding: 12px;
                             spacing: 8px;
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: 8px;
                                 Text {
                                     text: root.cash-projected-text;
                                     font-size: 13px;
@@ -2546,9 +3039,11 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                     wrap: word-wrap;
                                 }
-                                ActionButton { text: "Extrato"; primary: root.cash-tab == 0; clicked => { root.cash-tab = 0; } }
-                                ActionButton { text: "Resumo"; primary: root.cash-tab == 1; clicked => { root.cash-tab = 1; } }
-                                ActionButton { text: "Nova movimentação"; primary: root.cash-tab == 2; clicked => { root.cash-tab = 2; } }
+                                ActionButton { text: "Extrato"; primary: root.cash-tab == 0; clicked => { root.switch-cash-tab(0); } }
+                                ActionButton { text: "Resumo"; primary: root.cash-tab == 1; clicked => { root.switch-cash-tab(1); } }
+                                ActionButton { text: "+ Movimentação"; primary: root.cash-tab == 2; clicked => { root.switch-cash-tab(2); } }
+                                ActionButton { text: "Contas"; primary: root.cash-tab == 3; clicked => { root.switch-cash-tab(3); } }
+                                ActionButton { text: "Categorias"; primary: root.cash-tab == 4; clicked => { root.switch-cash-tab(4); } }
                             }
                             if root.cash-account-cards.length > 0 : HorizontalLayout {
                                 spacing: 10px;
@@ -2598,6 +3093,7 @@ export component MainWindow inherits Window {
                                         FormChoice {
                                             model: root.cash-account-filter-options;
                                             current-index <=> root.cash-filter-account-index;
+                                            selected => { root.refresh-cash-flow(); }
                                         }
                                     }
                                     VerticalLayout {
@@ -2607,6 +3103,7 @@ export component MainWindow inherits Window {
                                         FormChoice {
                                             model: root.cash-category-filter-options;
                                             current-index <=> root.cash-filter-category-index;
+                                            selected => { root.refresh-cash-flow(); }
                                         }
                                     }
                                     VerticalLayout {
@@ -2616,11 +3113,18 @@ export component MainWindow inherits Window {
                                         FormChoice {
                                             model: ["Todos", "Entradas", "Saídas", "Transferências"];
                                             current-index <=> root.cash-filter-kind-index;
+                                            selected => { root.refresh-cash-flow(); }
                                         }
                                     }
                                 }
                                 HorizontalLayout {
-                                    spacing: 8px;
+                                    spacing: 6px;
+                                    Text { text: "Período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                    ChipButton { text: "Hoje"; clicked => { root.cash-apply-period-preset("today"); } }
+                                    ChipButton { text: "7 dias"; clicked => { root.cash-apply-period-preset("7days"); } }
+                                    ChipButton { text: "Este mês"; clicked => { root.cash-apply-period-preset("this-month"); } }
+                                    ChipButton { text: "Mês anterior"; clicked => { root.cash-apply-period-preset("last-month"); } }
+                                    ChipButton { text: "Padrão"; clicked => { root.cash-apply-period-preset("all"); } }
                                     Rectangle { horizontal-stretch: 1; }
                                     ActionButton { text: "Filtrar"; primary: true; clicked => { root.refresh-cash-flow(); } }
                                     ActionButton { text: "Exportar CSV"; clicked => { root.export-cash-flow(); } }
@@ -2664,7 +3168,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.occurred; width: 120px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 Text { text: row.account; horizontal-stretch: 1; color: Theme.text; vertical-alignment: center; overflow: elide; }
                                                 Text { text: row.category; horizontal-stretch: 1; color: Theme.text; vertical-alignment: center; overflow: elide; }
-                                                Text { text: row.kind; horizontal-stretch: 1; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.kind; }
+                                                }
                                                 Text { text: row.origin; horizontal-stretch: 1; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 Text { text: row.description; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; overflow: elide; }
                                                 Text { text: row.amount; width: 110px; font-weight: 600; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
@@ -2687,34 +3195,47 @@ export component MainWindow inherits Window {
                         spacing: 10px;
 
                         Card {
-                            HorizontalLayout {
+                            VerticalLayout {
                                 padding: 12px;
-                                spacing: 10px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-                                    FieldLabel { text: "De (dd/mm/aaaa)"; }
-                                    FormInput { placeholder-text: "1º dia do mês"; text <=> root.cash-filter-from; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-                                    FieldLabel { text: "Até (dd/mm/aaaa)"; }
-                                    FormInput { placeholder-text: "Hoje"; text <=> root.cash-filter-to; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-                                    FieldLabel { text: "Agrupamento"; }
-                                    FormChoice {
-                                        model: ["Diário", "Semanal", "Mensal"];
-                                        current-index <=> root.cash-granularity-index;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "De (dd/mm/aaaa)"; }
+                                        FormInput { placeholder-text: "1º dia do mês"; text <=> root.cash-filter-from; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Até (dd/mm/aaaa)"; }
+                                        FormInput { placeholder-text: "Hoje"; text <=> root.cash-filter-to; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Agrupamento"; }
+                                        FormChoice {
+                                            model: ["Diário", "Semanal", "Mensal"];
+                                            current-index <=> root.cash-granularity-index;
+                                            selected => { root.refresh-cash-flow(); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        FieldLabel { text: " "; }
+                                        ActionButton { text: "Atualizar"; primary: true; clicked => { root.refresh-cash-flow(); } }
                                     }
                                 }
-                                VerticalLayout {
-                                    spacing: 4px;
-                                    FieldLabel { text: " "; }
-                                    ActionButton { text: "Atualizar"; primary: true; clicked => { root.refresh-cash-flow(); } }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                    ChipButton { text: "Hoje"; clicked => { root.cash-apply-period-preset("today"); } }
+                                    ChipButton { text: "7 dias"; clicked => { root.cash-apply-period-preset("7days"); } }
+                                    ChipButton { text: "Este mês"; clicked => { root.cash-apply-period-preset("this-month"); } }
+                                    ChipButton { text: "Mês anterior"; clicked => { root.cash-apply-period-preset("last-month"); } }
+                                    Rectangle { horizontal-stretch: 1; }
                                 }
                             }
                         }
@@ -2852,15 +3373,9 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
 
-                // ================= CONTAS FINANCEIRAS =================
-                if root.page == "cash-accounts" : VerticalLayout {
-                    vertical-stretch: 1;
-                    spacing: 12px;
-                    PageHeader { heading: "Contas financeiras"; subtitle: "Caixas, contas bancárias e contas PIX"; }
-
-                    HorizontalLayout {
+                    // --- Aba 3: Contas financeiras ---
+                    if root.cash-tab == 3 : HorizontalLayout {
                         vertical-stretch: 1;
                         spacing: 14px;
 
@@ -2880,7 +3395,7 @@ export component MainWindow inherits Window {
                                         Text { text: "Tipo"; width: 70px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { text: "Saldo inicial"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                         Text { text: "Saldo atual"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                                        Text { text: "Situação"; width: 70px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Situação"; width: 80px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                     }
                                 }
                                 ScrollView {
@@ -2900,7 +3415,11 @@ export component MainWindow inherits Window {
                                                 Text { text: row.kind; width: 70px; color: Theme.text-muted; vertical-alignment: center; }
                                                 Text { text: row.initial-balance; horizontal-stretch: 1; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                                 Text { text: row.current-balance; horizontal-stretch: 1; font-weight: 600; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
-                                                Text { text: row.status; width: 70px; color: Theme.text-muted; vertical-alignment: center; }
+                                                VerticalLayout {
+                                                    width: 80px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                     }
@@ -2940,15 +3459,9 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
 
-                // ================= CATEGORIAS FINANCEIRAS =================
-                if root.page == "cash-categories" : VerticalLayout {
-                    vertical-stretch: 1;
-                    spacing: 12px;
-                    PageHeader { heading: "Categorias financeiras"; subtitle: "Classificação de receitas e despesas do fluxo de caixa"; }
-
-                    HorizontalLayout {
+                    // --- Aba 4: Categorias financeiras ---
+                    if root.cash-tab == 4 : HorizontalLayout {
                         vertical-stretch: 1;
                         spacing: 14px;
 
@@ -2965,7 +3478,7 @@ export component MainWindow inherits Window {
                                         padding-right: 12px;
                                         spacing: 8px;
                                         Text { text: "Nome"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { text: "Tipo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: "Tipo"; width: 100px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { text: "Situação"; width: 80px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                     }
                                 }
@@ -2983,8 +3496,16 @@ export component MainWindow inherits Window {
                                                 padding-right: 12px;
                                                 spacing: 8px;
                                                 Text { text: row.name; horizontal-stretch: 2; color: Theme.text; vertical-alignment: center; overflow: elide; }
-                                                Text { text: row.kind; horizontal-stretch: 1; color: Theme.text-muted; vertical-alignment: center; }
-                                                Text { text: row.status; width: 80px; color: Theme.text-muted; vertical-alignment: center; }
+                                                VerticalLayout {
+                                                    width: 100px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.kind; }
+                                                }
+                                                VerticalLayout {
+                                                    width: 80px;
+                                                    alignment: center;
+                                                    StatusBadge { text: row.status; }
+                                                }
                                             }
                                         }
                                     }

@@ -1,7 +1,7 @@
 //! Controlador da interface: traduz ações da tela em casos de uso e devolve dados
 //! prontos para exibição. Não contém regras de negócio nem SQL.
 
-use chrono::{Duration, NaiveDateTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use slint::SharedString;
 use uuid::Uuid;
 
@@ -18,12 +18,14 @@ use crate::domain::customer::{Address, Customer, CustomerData, PersonType};
 use crate::domain::order::{Order, OrderOrigin, OrderStatus, ReceiveMode};
 use crate::domain::payment::{Payment, PaymentMethod, PaymentStatus};
 use crate::domain::product::{Product, ProductData};
-use crate::domain::repositories::{
-    CustomerFilter, OrderFilter, ProductFilter, RentalFilter, SaleFilter, StockAlert,
-};
 use crate::domain::rental::RentalStatus;
+use crate::domain::repositories::{
+    CustomerFilter, DeliveryFilter, OrderFilter, ProductFilter, RentalFilter, SaleFilter,
+    StockAlert,
+};
 use crate::domain::sale::SaleStatus;
 use crate::domain::stock::{MovementKind, StockMovement};
+use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 use crate::infrastructure::config::AppConfig;
 use crate::infrastructure::database::Database;
@@ -50,6 +52,8 @@ pub struct ProductForm {
     pub unit: String,
     /// Índice no combo de categorias; 0 significa "sem categoria".
     pub category_index: i32,
+    /// Saldo inicial opcional usado apenas no cadastro (gera movimentação de entrada).
+    pub initial_stock: String,
 }
 
 /// Dados digitados no formulário de cliente.
@@ -107,17 +111,26 @@ pub struct OrderView {
 
 /// Estado completo de uma venda para a tela.
 pub struct SaleView {
+    pub order_id: String,
     pub title: String,
+    pub status_label: String,
     pub totals: String,
     pub items: Vec<ItemRow>,
     pub payments: Vec<PaymentRow>,
+    pub can_complete: bool,
+    pub can_cancel: bool,
+    pub can_pay: bool,
+    pub can_schedule_delivery: bool,
+    pub existing_delivery_id: String,
 }
 
-/// Estado de pagamento de uma venda para a tela.
+/// Estado de pagamento de uma venda ou locação para a tela.
 pub struct PaymentView {
     pub title: String,
     pub summary: String,
     pub history: Vec<PaymentRow>,
+    pub has_balance: bool,
+    pub remaining_amount: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +172,80 @@ impl Controller {
 
     fn now(&self) -> NaiveDateTime {
         self.clock.now()
+    }
+
+    // ---------- Atalhos rápidos de data e período ----------
+
+    /// Calcula `(de, até)` no formato `dd/mm/aaaa` para atalhos de Relatórios e Fluxo de Caixa.
+    pub fn period_preset(&self, preset: &str) -> (String, String) {
+        let today = self.now().date();
+        let fmt = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
+        match preset {
+            "today" => (fmt(today), fmt(today)),
+            "7days" => (fmt(today - Duration::days(6)), fmt(today)),
+            "this-month" => {
+                let first = today.with_day(1).unwrap_or(today);
+                (fmt(first), fmt(today))
+            }
+            "last-month" => {
+                let first_this = today.with_day(1).unwrap_or(today);
+                let last_prev = first_this - Duration::days(1);
+                let first_prev = last_prev.with_day(1).unwrap_or(last_prev);
+                (fmt(first_prev), fmt(last_prev))
+            }
+            "all" => (String::new(), String::new()),
+            _ => (String::new(), String::new()),
+        }
+    }
+
+    /// Calcula `(retirada, devolução)` em `dd/mm/aaaa hh:mm` para atalhos de Nova Locação.
+    pub fn rental_period_preset(&self, preset: &str) -> (String, String) {
+        let now = self.now();
+        let today = now.date();
+        let fmt = |dt: NaiveDateTime| dt.format("%d/%m/%Y %H:%M").to_string();
+        let h8 = NaiveTime::from_hms_opt(8, 0, 0).unwrap_or(NaiveTime::MIN);
+        let h18 = NaiveTime::from_hms_opt(18, 0, 0).unwrap_or(NaiveTime::MIN);
+        match preset {
+            "today" => (fmt(today.and_time(h8)), fmt(today.and_time(h18))),
+            "tomorrow" => {
+                let tomorrow = today + Duration::days(1);
+                (fmt(tomorrow.and_time(h8)), fmt(tomorrow.and_time(h18)))
+            }
+            "24h" => (fmt(now), fmt(now + Duration::hours(24))),
+            _ => (fmt(now), fmt(now + Duration::hours(24))),
+        }
+    }
+
+    /// Calcula data/hora futura em `dd/mm/aaaa hh:mm` para agendamento de entregas.
+    pub fn delivery_datetime_preset(&self, preset: &str) -> String {
+        let now = self.now();
+        let today = now.date();
+        let fmt = |dt: NaiveDateTime| dt.format("%d/%m/%Y %H:%M").to_string();
+        let h9 = NaiveTime::from_hms_opt(9, 0, 0).unwrap_or(NaiveTime::MIN);
+        let h18 = NaiveTime::from_hms_opt(18, 0, 0).unwrap_or(NaiveTime::MIN);
+        match preset {
+            "in-1h" => fmt(now + Duration::hours(1)),
+            "today-18" => {
+                let candidate = today.and_time(h18);
+                if candidate > now {
+                    fmt(candidate)
+                } else {
+                    fmt((today + Duration::days(1)).and_time(h9))
+                }
+            }
+            "tomorrow-09" => fmt((today + Duration::days(1)).and_time(h9)),
+            _ => fmt(now + Duration::hours(1)),
+        }
+    }
+
+    /// Calcula data em `dd/mm/aaaa` para filtro da agenda de entregas.
+    pub fn delivery_day_preset(&self, preset: &str) -> String {
+        let today = self.now().date();
+        let day = match preset {
+            "tomorrow" => today + Duration::days(1),
+            _ => today,
+        };
+        day.format("%d/%m/%Y").to_string()
     }
 
     // ---------- Painel ----------
@@ -460,10 +547,29 @@ impl Controller {
         };
 
         if form.id.trim().is_empty() {
-            Catalog::new(&mut self.db, &self.clock)
+            let initial_stock = match form.initial_stock.trim() {
+                "" => 0,
+                raw => {
+                    let parsed = parse_int("estoque inicial", raw)?;
+                    if parsed < 0 {
+                        return Err("o estoque inicial não pode ser negativo".to_owned());
+                    }
+                    parsed
+                }
+            };
+            let product = Catalog::new(&mut self.db, &self.clock)
                 .create_product(data)
                 .map_err(msg)?;
-            Ok("Produto cadastrado.".to_owned())
+            if initial_stock > 0 {
+                StockControl::new(&mut self.db, &self.clock)
+                    .register_entry(product.id(), initial_stock, "Estoque inicial no cadastro")
+                    .map_err(msg)?;
+                Ok(format!(
+                    "Produto cadastrado com estoque inicial de {initial_stock} unidade(s)."
+                ))
+            } else {
+                Ok("Produto cadastrado com saldo 0. Use Estoque para dar entrada.".to_owned())
+            }
         } else {
             let id = parse_id(&form.id)?;
             Catalog::new(&mut self.db, &self.clock)
@@ -489,6 +595,7 @@ impl Controller {
             min_stock: data.min_stock.to_string(),
             unit: data.unit.clone(),
             category_index: self.category_index_of_category(data.category_id),
+            initial_stock: String::new(),
         })
     }
 
@@ -508,19 +615,40 @@ impl Controller {
 
     /// Saldo atual do produto (ativo ou inativo), para exibição no formulário de edição.
     pub fn product_stock(&mut self, product_id: &str) -> Result<String, String> {
+        Ok(self.product_stock_value(product_id)?.to_string())
+    }
+
+    /// Saldo numérico atual do produto, usado para prévia e confirmação de ajuste.
+    pub fn product_stock_value(&mut self, product_id: &str) -> Result<i64, String> {
         let id = parse_id(product_id)?;
         let product = Catalog::new(&mut self.db, &self.clock)
             .get_product(id)
             .map_err(msg)?;
-        Ok(product.stock().to_string())
+        Ok(product.stock())
     }
 
     /// Lista de produtos para a tela de estoque (somente ativos).
     pub fn stock_items(&mut self) -> Result<Vec<ProductRow>, String> {
+        self.stock_items_filtered("", false)
+    }
+
+    /// Lista de produtos para a tela de estoque com busca por nome/SKU e filtro opcional de estoque baixo/zerado.
+    pub fn stock_items_filtered(
+        &mut self,
+        search: &str,
+        only_low: bool,
+    ) -> Result<Vec<ProductRow>, String> {
         let products = Catalog::new(&mut self.db, &self.clock)
-            .search_products(&ProductFilter::default())
+            .search_products(&ProductFilter {
+                text: non_empty(search),
+                ..ProductFilter::default()
+            })
             .map_err(msg)?;
-        Ok(products.iter().map(|product| self.product_row(product)).collect())
+        Ok(products
+            .iter()
+            .filter(|product| !only_low || product.is_low_stock() || product.is_out_of_stock())
+            .map(|product| self.product_row(product))
+            .collect())
     }
 
     fn product_row(&self, product: &Product) -> ProductRow {
@@ -709,12 +837,42 @@ impl Controller {
     // ---------- Pedidos ----------
 
     pub fn order_rows(&mut self) -> Result<Vec<OrderRow>, String> {
+        self.order_rows_filtered("", 0)
+    }
+
+    /// Lista pedidos com busca parcial (cliente ou data) e filtro rápido de situação:
+    /// `0` = Todos, `1` = Em elaboração, `2` = Confirmados, `3` = Cancelados.
+    pub fn order_rows_filtered(
+        &mut self,
+        search: &str,
+        status_filter: i32,
+    ) -> Result<Vec<OrderRow>, String> {
         self.load_lookups()?;
         let orders = Orders::new(&mut self.db, &self.clock)
             .list(&OrderFilter::default())
             .map_err(msg)?;
+        let needle = search_key(search.trim());
+
         // Mais recentes primeiro.
-        orders.iter().rev().map(|order| self.order_row(order)).collect()
+        orders
+            .iter()
+            .rev()
+            .filter(|order| match status_filter {
+                1 => order.status() == OrderStatus::Draft,
+                2 => matches!(order.status(), OrderStatus::Confirmed | OrderStatus::Converted),
+                3 => order.status() == OrderStatus::Cancelled,
+                _ => true,
+            })
+            .filter(|order| {
+                if needle.is_empty() {
+                    return true;
+                }
+                let customer = search_key(&self.customer_name(order.customer_id()));
+                let created = order.created_at().format("%d/%m/%Y %H:%M").to_string();
+                customer.contains(&needle) || created.contains(&needle)
+            })
+            .map(|order| self.order_row(order))
+            .collect()
     }
 
     fn order_row(&self, order: &Order) -> Result<OrderRow, String> {
@@ -878,11 +1036,21 @@ impl Controller {
 
     /// Confirma o pedido: gera a venda e baixa o estoque.
     pub fn confirm_order(&mut self, order_id: &str) -> Result<String, String> {
+        let (_, text) = self.confirm_order_to_sale(order_id)?;
+        Ok(text)
+    }
+
+    /// Confirma o pedido e devolve `(sale_id, mensagem)` para abrir a venda gerada diretamente.
+    pub fn confirm_order_to_sale(&mut self, order_id: &str) -> Result<(String, String), String> {
         let id = parse_id(order_id)?;
         let sale = Sales::new(&mut self.db, &self.clock)
             .confirm_order(id)
             .map_err(msg)?;
-        Ok(format!("Venda {} confirmada e estoque baixado.", sale.number()))
+        let text = format!(
+            "Pedido confirmado! Venda {} gerada e estoque baixado. Agora você pode registrar o pagamento ou agendar a entrega.",
+            sale.number()
+        );
+        Ok((sale.id().to_string(), text))
     }
 
     pub fn cancel_order(&mut self, order_id: &str) -> Result<String, String> {
@@ -895,20 +1063,42 @@ impl Controller {
 
     // ---------- Vendas ----------
 
-    /// Lista vendas. Com `number` preenchido, filtra pelo número exato.
-    pub fn sale_rows(&mut self, number: &str) -> Result<Vec<SaleRow>, String> {
+    /// Lista vendas com busca parcial por número da venda ou nome do cliente.
+    pub fn sale_rows(&mut self, search: &str) -> Result<Vec<SaleRow>, String> {
+        self.sale_rows_filtered(search, 0)
+    }
+
+    /// Lista vendas com busca parcial (número ou cliente) e filtro de situação:
+    /// `0` = Todas, `1` = Com saldo a receber, `2` = Confirmadas, `3` = Concluídas, `4` = Canceladas.
+    pub fn sale_rows_filtered(
+        &mut self,
+        search: &str,
+        status_filter: i32,
+    ) -> Result<Vec<SaleRow>, String> {
         self.load_lookups()?;
-        let filter = SaleFilter {
-            number: non_empty(number),
-            ..SaleFilter::default()
-        };
         let summaries = Sales::new(&mut self.db, &self.clock)
-            .list_summaries(&filter)
+            .list_summaries(&SaleFilter::default())
             .map_err(msg)?;
+        let needle = search_key(search.trim());
 
         let rows = summaries
             .iter()
             .rev()
+            .filter(|summary| match status_filter {
+                1 => summary.sale.status() != SaleStatus::Cancelled && summary.balance > Money::ZERO,
+                2 => summary.sale.status() == SaleStatus::Confirmed,
+                3 => summary.sale.status() == SaleStatus::Completed,
+                4 => summary.sale.status() == SaleStatus::Cancelled,
+                _ => true,
+            })
+            .filter(|summary| {
+                if needle.is_empty() {
+                    return true;
+                }
+                let number = search_key(summary.sale.number());
+                let customer = search_key(&self.customer_name(summary.sale.customer_id()));
+                number.contains(&needle) || customer.contains(&needle)
+            })
             .map(|summary| {
                 let sale = &summary.sale;
                 SaleRow {
@@ -948,8 +1138,28 @@ impl Controller {
             })
             .collect::<Result<Vec<_>, String>>()?;
 
+        let order = Orders::new(&mut self.db, &self.clock)
+            .get(sale.order_id())
+            .map_err(msg)?;
+        let existing_delivery_id = Deliveries::new(&mut self.db, &self.clock)
+            .search(&DeliveryFilter::default())
+            .map_err(msg)?
+            .into_iter()
+            .find(|delivery| delivery.order_id() == sale.order_id())
+            .map(|delivery| delivery.id().to_string())
+            .unwrap_or_default();
+
+        let status_label = sale_status_label(sale.status()).to_owned();
+        let can_complete = sale.status() == SaleStatus::Confirmed;
+        let can_cancel = sale.status() == SaleStatus::Confirmed;
+        let can_pay = sale.status() != SaleStatus::Cancelled && summary.balance > Money::ZERO;
+        let can_schedule_delivery = sale.status() != SaleStatus::Cancelled
+            && order.receive_mode() == ReceiveMode::Delivery
+            && existing_delivery_id.is_empty();
+
         let totals = format!(
-            "Subtotal: {} | Desconto em itens: {} | Desconto da venda: {} | Total: {} | Recebido: {} | Saldo: {}",
+            "Situação: {} | Subtotal: {} | Desconto em itens: {} | Desconto da venda: {} | Total: {} | Recebido: {} | Saldo: {}",
+            status_label,
             sale.subtotal().map_err(msg)?,
             sale.items_discount().map_err(msg)?,
             sale.order_discount(),
@@ -959,14 +1169,21 @@ impl Controller {
         );
 
         Ok(SaleView {
+            order_id: sale.order_id().to_string(),
             title: format!(
                 "Venda {} — {}",
                 sale.number(),
                 self.customer_name(sale.customer_id())
             ),
+            status_label,
             totals,
             items,
             payments: summary.payments.iter().map(payment_row).collect(),
+            can_complete,
+            can_cancel,
+            can_pay,
+            can_schedule_delivery,
+            existing_delivery_id,
         })
     }
 
@@ -1029,6 +1246,9 @@ impl Controller {
             .summary(id)
             .map_err(msg)?;
 
+        let has_balance =
+            summary.sale.status() != SaleStatus::Cancelled && summary.balance > Money::ZERO;
+
         Ok(PaymentView {
             title: format!(
                 "Venda {} — {}",
@@ -1043,6 +1263,8 @@ impl Controller {
                 payment_label(summary.payment_status)
             ),
             history: summary.payments.iter().map(payment_row).collect(),
+            has_balance,
+            remaining_amount: plain_money(summary.balance),
         })
     }
 
@@ -1163,7 +1385,7 @@ fn payment_method_from_index(index: i32) -> PaymentMethod {
     }
 }
 
-fn payment_row(payment: &Payment) -> PaymentRow {
+pub(super) fn payment_row(payment: &Payment) -> PaymentRow {
     PaymentRow {
         occurred: payment.paid_at().format("%d/%m/%Y %H:%M").to_string().into(),
         method: method_label(payment.method()).into(),

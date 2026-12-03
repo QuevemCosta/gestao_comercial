@@ -43,6 +43,7 @@ pub struct RentalSummary {
     pub received: Money,
     pub balance: Money,
     pub payment_status: PaymentStatus,
+    pub payments: Vec<Payment>,
     pub outstanding_units: i64,
     pub late: bool,
 }
@@ -349,7 +350,7 @@ impl<S: Transactor> Rentals<'_, S> {
         let rental = require_rental(&*uow, rental_id)?;
         let payments = uow.payments_for_rental(rental_id)?;
         uow.commit()?;
-        build_summary(rental, &payments, now)
+        build_summary(rental, payments, now)
     }
 
     /// Lista locações já com os resumos financeiros e operacionais, em uma única unidade de trabalho.
@@ -360,7 +361,7 @@ impl<S: Transactor> Rentals<'_, S> {
         let mut summaries = Vec::with_capacity(rentals.len());
         for rental in rentals {
             let payments = uow.payments_for_rental(rental.id())?;
-            summaries.push(build_summary(rental, &payments, now)?);
+            summaries.push(build_summary(rental, payments, now)?);
         }
         uow.commit()?;
         Ok(summaries)
@@ -412,10 +413,10 @@ fn audit(now: NaiveDateTime, action: &str, item_id: Uuid, quantity: i64, reason:
 
 fn build_summary(
     rental: Rental,
-    payments: &[Payment],
+    payments: Vec<Payment>,
     now: NaiveDateTime,
 ) -> Result<RentalSummary, AppError> {
-    let received = sum_received(payments)?;
+    let received = sum_received(&payments)?;
     let total = rental.total()?;
     let balance = total.checked_sub(received)?;
     let outstanding_units = rental.outstanding_units();
@@ -427,6 +428,7 @@ fn build_summary(
         received,
         balance,
         payment_status: status_for(total, received),
+        payments,
         outstanding_units,
         late,
     })
