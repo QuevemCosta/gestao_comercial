@@ -45,11 +45,21 @@ impl ApiError {
         }
     }
 
+    pub fn too_many_requests(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "too_many_requests",
+            message: msg.into(),
+        }
+    }
+
     pub fn internal(msg: impl Into<String>) -> Self {
+        let detail = msg.into();
+        tracing::error!(error = %detail, "erro interno na API");
         Self {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             code: "internal_error",
-            message: msg.into(),
+            message: "erro interno no servidor".to_owned(),
         }
     }
 }

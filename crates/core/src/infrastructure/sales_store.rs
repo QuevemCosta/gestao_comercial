@@ -28,10 +28,11 @@ impl SaleRepository for SqliteUnitOfWork<'_> {
         let conn = self.conn();
         let sale_key = sale.id().to_string();
 
+        let created_by = self.actor_id_string();
         conn.execute(
             "INSERT INTO sales (id, number, order_id, customer_id, operational_status, \
-             order_discount_cents, cancelled_reason, created_at, updated_at, completed_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             order_discount_cents, cancelled_reason, created_at, updated_at, completed_at, created_by) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 sale_key,
                 sale.number(),
@@ -43,6 +44,7 @@ impl SaleRepository for SqliteUnitOfWork<'_> {
                 format_dt(sale.created_at()),
                 format_dt(sale.updated_at()),
                 sale.completed_at().map(format_dt),
+                created_by,
             ],
         )
         .map_err(map_error)?;
@@ -162,8 +164,8 @@ impl PaymentRepository for SqliteUnitOfWork<'_> {
 
         self.conn()
             .execute(
-                "INSERT INTO payments (id, sale_id, rental_id, method, amount_cents, paid_at, notes) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO payments (id, sale_id, rental_id, method, amount_cents, paid_at, notes, created_by) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     payment.id().to_string(),
                     sale_id,
@@ -172,6 +174,7 @@ impl PaymentRepository for SqliteUnitOfWork<'_> {
                     payment.amount().cents(),
                     format_dt(payment.paid_at()),
                     payment.notes(),
+                    self.actor_id_string(),
                 ],
             )
             .map_err(map_error)?;

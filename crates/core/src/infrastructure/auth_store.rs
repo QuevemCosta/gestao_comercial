@@ -19,6 +19,12 @@ use super::sqlite_helpers::{format_dt, invalid_value, map_error, parse_dt, parse
 const MIN_PASSWORD_LEN: usize = 6;
 const DEFAULT_SESSION_TTL_HOURS: i64 = 12;
 const DEFAULT_IDEMPOTENCY_TTL_HOURS: i64 = 24;
+const SESSION_RETENTION_DAYS: i64 = 7;
+
+/// Hash Argon2id fictício usado quando o usuário não existe no login,
+/// evitando oracle de tempo para enumeração de nomes de usuário.
+const DUMMY_ARGON2_HASH: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$K4g7v6T8z1s3n5q7w9e1r3t5y7u9i1o3p5a7s9d1f3g";
 
 /// Gera o hash Argon2id seguro para uma senha em texto puro.
 pub fn hash_password(password: &str) -> Result<String, AppError> {
@@ -131,6 +137,20 @@ pub fn list_users(conn: &Connection) -> Result<Vec<User>, AppError> {
     Ok(users)
 }
 
+/// Busca um usuário específico pela chave primária.
+pub fn find_user_by_id(conn: &Connection, user_id: Uuid) -> Result<Option<User>, AppError> {
+    let user = conn
+        .query_row(
+            "SELECT id, username, full_name, role, active, version, created_at, updated_at \
+             FROM users WHERE id = ?1",
+            params![user_id.to_string()],
+            row_to_user,
+        )
+        .optional()
+        .map_err(map_error)?;
+    Ok(user)
+}
+
 pub fn set_user_active(
     conn: &mut Connection,
     user_id: Uuid,
@@ -180,6 +200,18 @@ pub fn change_password(
     new_password: &str,
     now: NaiveDateTime,
 ) -> Result<(), AppError> {
+    change_password_keep_session(conn, user_id, current_password, new_password, None, now)
+}
+
+/// Atualiza a senha do usuário e revoga todas as sessões ativas (opcionalmente preservando a sessão atual).
+pub fn change_password_keep_session(
+    conn: &mut Connection,
+    user_id: Uuid,
+    current_password: &str,
+    new_password: &str,
+    keep_raw_token: Option<&str>,
+    now: NaiveDateTime,
+) -> Result<(), AppError> {
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(map_error)?;
@@ -198,11 +230,33 @@ pub fn change_password(
     }
 
     let new_hash = hash_password(new_password)?;
+    let now_str = format_dt(now);
     tx.execute(
         "UPDATE users SET password_hash = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1",
-        params![user_id.to_string(), new_hash, format_dt(now)],
+        params![user_id.to_string(), new_hash, now_str],
     )
     .map_err(map_error)?;
+
+    match keep_raw_token {
+        Some(raw) => {
+            let keep_hash = hash_token(raw);
+            tx.execute(
+                "UPDATE sessions SET revoked_at = ?2 \
+                 WHERE user_id = ?1 AND revoked_at IS NULL AND token_hash <> ?3",
+                params![user_id.to_string(), now_str, keep_hash],
+            )
+            .map_err(map_error)?;
+        }
+        None => {
+            tx.execute(
+                "UPDATE sessions SET revoked_at = ?2 \
+                 WHERE user_id = ?1 AND revoked_at IS NULL",
+                params![user_id.to_string(), now_str],
+            )
+            .map_err(map_error)?;
+        }
+    }
+
     tx.commit().map_err(map_error)?;
     Ok(())
 }
@@ -231,9 +285,11 @@ pub fn login(
         .map_err(map_error)?;
 
     let Some((user, stored_hash)) = row else {
+        let _ = verify_password(password, DUMMY_ARGON2_HASH);
         return Err(AppError::Conflict("usuário ou senha inválidos".to_owned()));
     };
-    if !user.is_active() || !verify_password(password, &stored_hash) {
+    let password_ok = verify_password(password, &stored_hash);
+    if !user.is_active() || !password_ok {
         return Err(AppError::Conflict("usuário ou senha inválidos".to_owned()));
     }
 
@@ -302,7 +358,51 @@ pub fn logout(conn: &mut Connection, raw_token: &str, now: NaiveDateTime) -> Res
     Ok(())
 }
 
-// ---------- Idempotência ----------
+// ---------- Idempotência e Limpeza ----------
+
+/// Resultado da consulta a uma chave de idempotência.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdempotencyLookup {
+    /// Nenhuma chave ativa encontrada: operação pode ser executada.
+    NotFound,
+    /// Chave encontrada para o mesmo usuário e endpoint: devolver resposta em cache.
+    Found { status_code: u16, body: String },
+    /// Chave já usada por outro usuário ou em outro endpoint dentro do prazo de validade.
+    Conflict,
+}
+
+/// Consulta resposta já gravada para `key`, validando que pertence ao mesmo `(user_id, endpoint)`.
+pub fn lookup_idempotency_response(
+    conn: &Connection,
+    key: &str,
+    user_id: Uuid,
+    endpoint: &str,
+    now: NaiveDateTime,
+) -> Result<IdempotencyLookup, AppError> {
+    let row: Option<(String, String, i64, String, String)> = conn
+        .query_row(
+            "SELECT user_id, endpoint, status_code, response_body, expires_at \
+             FROM idempotency_keys WHERE key = ?1",
+            params![key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .optional()
+        .map_err(map_error)?;
+
+    let Some((stored_user, stored_endpoint, code, body, expires_at)) = row else {
+        return Ok(IdempotencyLookup::NotFound);
+    };
+    if expires_at <= format_dt(now) {
+        return Ok(IdempotencyLookup::NotFound);
+    }
+    if stored_user != user_id.to_string() || stored_endpoint != endpoint {
+        return Ok(IdempotencyLookup::Conflict);
+    }
+    Ok(IdempotencyLookup::Found {
+        status_code: code as u16,
+        body,
+    })
+}
 
 /// Consulta resposta já gravada para `(key, user_id, endpoint)` dentro do prazo de validade.
 pub fn find_idempotency_response(
@@ -312,19 +412,14 @@ pub fn find_idempotency_response(
     endpoint: &str,
     now: NaiveDateTime,
 ) -> Result<Option<(u16, String)>, AppError> {
-    let row: Option<(i64, String)> = conn
-        .query_row(
-            "SELECT status_code, response_body FROM idempotency_keys \
-             WHERE key = ?1 AND user_id = ?2 AND endpoint = ?3 AND expires_at > ?4",
-            params![key, user_id.to_string(), endpoint, format_dt(now)],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(map_error)?;
-    Ok(row.map(|(code, body)| (code as u16, body)))
+    match lookup_idempotency_response(conn, key, user_id, endpoint, now)? {
+        IdempotencyLookup::Found { status_code, body } => Ok(Some((status_code, body))),
+        IdempotencyLookup::NotFound | IdempotencyLookup::Conflict => Ok(None),
+    }
 }
 
 /// Persiste o resultado de uma operação idempotente para responder replays sem reexecutar.
+/// Remove apenas chaves já vencidas antes de inserir; nunca sobrescreve uma chave ativa de outro escopo.
 pub fn save_idempotency_response(
     conn: &Connection,
     key: &str,
@@ -334,9 +429,15 @@ pub fn save_idempotency_response(
     response_body: &str,
     now: NaiveDateTime,
 ) -> Result<(), AppError> {
+    let now_str = format_dt(now);
     let expires_at = now + Duration::hours(DEFAULT_IDEMPOTENCY_TTL_HOURS);
     conn.execute(
-        "INSERT OR REPLACE INTO idempotency_keys \
+        "DELETE FROM idempotency_keys WHERE key = ?1 AND expires_at <= ?2",
+        params![key, now_str],
+    )
+    .map_err(map_error)?;
+    conn.execute(
+        "INSERT INTO idempotency_keys \
          (key, user_id, endpoint, status_code, response_body, created_at, expires_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
@@ -345,12 +446,39 @@ pub fn save_idempotency_response(
             endpoint,
             i64::from(status_code),
             response_body,
-            format_dt(now),
+            now_str,
             format_dt(expires_at),
         ],
     )
     .map_err(map_error)?;
     Ok(())
+}
+
+/// Remove chaves de idempotência vencidas e sessões expiradas/revogadas há mais de 7 dias.
+/// Devolve `(sessoes_removidas, chaves_idempotencia_removidas)`.
+pub fn purge_expired_records(
+    conn: &Connection,
+    now: NaiveDateTime,
+) -> Result<(usize, usize), AppError> {
+    let now_str = format_dt(now);
+    let session_cutoff = format_dt(now - Duration::days(SESSION_RETENTION_DAYS));
+
+    let purged_idempotency = conn
+        .execute(
+            "DELETE FROM idempotency_keys WHERE expires_at <= ?1",
+            params![now_str],
+        )
+        .map_err(map_error)?;
+
+    let purged_sessions = conn
+        .execute(
+            "DELETE FROM sessions \
+             WHERE expires_at <= ?1 OR (revoked_at IS NOT NULL AND revoked_at <= ?1)",
+            params![session_cutoff],
+        )
+        .map_err(map_error)?;
+
+    Ok((purged_sessions, purged_idempotency))
 }
 
 // ---------- Optimistic Locking & Auditoria ----------

@@ -164,8 +164,8 @@ impl CashMovementRepository for SqliteUnitOfWork<'_> {
         self.conn()
             .execute(
                 "INSERT INTO cash_movements (id, account_id, category_id, kind, direction, \
-                 amount_cents, occurred_at, description, origin, origin_id, transfer_group_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 amount_cents, occurred_at, description, origin, origin_id, transfer_group_id, created_by) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     movement.id().to_string(),
                     movement.account_id().to_string(),
@@ -178,6 +178,7 @@ impl CashMovementRepository for SqliteUnitOfWork<'_> {
                     movement.origin().as_str(),
                     movement.origin().origin_id().map(|id| id.to_string()),
                     movement.transfer_group_id().map(|id| id.to_string()),
+                    self.actor_id_string(),
                 ],
             )
             .map_err(map_error)?;

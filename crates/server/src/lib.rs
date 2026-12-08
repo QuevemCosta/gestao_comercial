@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod error;
 pub mod idempotency;
+pub mod rate_limit;
 pub mod routes;
 pub mod routes_extended;
 
@@ -11,6 +12,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Context;
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderValue, Request};
 use axum::Router;
 use chrono::Local;
 use gestao_comercial_core::application::error::AppError;
@@ -19,11 +22,15 @@ use gestao_comercial_core::infrastructure::backup;
 use gestao_comercial_core::infrastructure::database::SqlitePool;
 use gestao_comercial_protocol::ServerEvent;
 use tokio::sync::{broadcast, watch};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
+
+use crate::rate_limit::LoginRateLimiter;
 
 const SSE_CHANNEL_CAPACITY: usize = 256;
 const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(3600);
+const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024; // 1 MiB
 
 /// Estado compartilhado pelo servidor Axum.
 #[derive(Clone)]
@@ -32,6 +39,7 @@ pub struct AppState {
     pub backup_dir: PathBuf,
     pub events: broadcast::Sender<ServerEvent>,
     pub shutdown: watch::Sender<bool>,
+    pub login_limiter: LoginRateLimiter,
 }
 
 impl AppState {
@@ -51,6 +59,7 @@ impl AppState {
             backup_dir,
             events,
             shutdown,
+            login_limiter: LoginRateLimiter::default(),
         }
     }
 }
@@ -113,14 +122,22 @@ impl RunningServer {
         })
         .map_err(|err| anyhow::anyhow!("falha no bootstrap do administrador: {err}"))?;
 
-        // Backup diário automático no servidor.
+        // Backup diário automático e limpeza inicial de sessões/idempotência vencidas.
         let backup_dir = config.backup_dir.clone();
         if let Err(err) = pool.write(|db| {
             backup::ensure_daily_backup(db.connection(), &backup_dir, now)
                 .map_err(|e| AppError::Storage(e.to_string()))?;
+            let (sessions, keys) = auth_store::purge_expired_records(db.connection(), now)?;
+            if sessions > 0 || keys > 0 {
+                tracing::info!(
+                    sessoes = sessions,
+                    chaves_idempotencia = keys,
+                    "limpeza inicial de registros expirados concluída"
+                );
+            }
             Ok(())
         }) {
-            tracing::error!(%err, "falha no backup diário automático do servidor");
+            tracing::error!(%err, "falha na manutenção inicial do servidor");
         }
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -136,6 +153,55 @@ impl RunningServer {
             .with_context(|| format!("falha ao escutar em {}", config.bind_addr))?;
         let bound_addr = listener.local_addr().unwrap_or(config.bind_addr);
         tracing::info!(addr = %bound_addr, "gestao_servidor escutando na rede");
+
+        // Tarefa periódica de manutenção (backup na virada do dia + limpeza de registros vencidos).
+        let maint_pool = pool.clone();
+        let maint_backup_dir = config.backup_dir.clone();
+        let mut maint_shutdown = shutdown_rx.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(MAINTENANCE_INTERVAL);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticker.tick().await; // consome tick imediato (já executado no boot)
+            loop {
+                tokio::select! {
+                    changed = maint_shutdown.changed() => {
+                        if changed.is_err() || *maint_shutdown.borrow() {
+                            break;
+                        }
+                    }
+                    _ = ticker.tick() => {
+                        let pool = maint_pool.clone();
+                        let dir = maint_backup_dir.clone();
+                        let now = Local::now().naive_local();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            if let Err(err) = pool.write(|db| {
+                                if let Some(created) = backup::ensure_daily_backup(db.connection(), &dir, now)
+                                    .map_err(|e| AppError::Storage(e.to_string()))?
+                                {
+                                    tracing::info!(
+                                        arquivo = %created.display(),
+                                        "backup diário automático criado em segundo plano"
+                                    );
+                                }
+                                let (sessions, keys) =
+                                    auth_store::purge_expired_records(db.connection(), now)?;
+                                if sessions > 0 || keys > 0 {
+                                    tracing::info!(
+                                        sessoes = sessions,
+                                        chaves_idempotencia = keys,
+                                        "limpeza periódica de registros expirados concluída"
+                                    );
+                                }
+                                Ok(())
+                            }) {
+                                tracing::error!(%err, "falha na manutenção periódica do servidor");
+                            }
+                        })
+                        .await;
+                    }
+                }
+            }
+        });
 
         let mut shutdown_wait = shutdown_rx;
         let task = tokio::spawn(async move {
@@ -234,17 +300,49 @@ pub async fn create_offline_backup(config: &ServerConfig) -> anyhow::Result<Path
     .context("falha interna ao aguardar tarefa de backup")?
 }
 
-/// Monta o `Router` completo com CORS, tracing e rotas v1.
+/// Monta o `Router` completo com CORS restritivo, limite de corpo, tracing sanitizado e rotas v1.
 pub fn build_router(state: AppState) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    // Tracing sanitizado: registra apenas método e path (nunca query string, evitando vazar `?token=`).
+    let trace_layer = TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
+        tracing::info_span!(
+            "http_request",
+            method = %request.method(),
+            path = %request.uri().path(),
+        )
+    });
 
-    routes::api_router()
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+    let mut router = routes::api_router()
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
+        .layer(trace_layer);
+
+    // CORS só é habilitado para origens explicitamente autorizadas via `GESTAO_CORS_ORIGIN`.
+    if let Ok(raw_origins) = std::env::var("GESTAO_CORS_ORIGIN") {
+        let origins: Vec<HeaderValue> = raw_origins
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| HeaderValue::from_str(s).ok())
+            .collect();
+        if !origins.is_empty() {
+            let cors = CorsLayer::new()
+                .allow_origin(AllowOrigin::list(origins))
+                .allow_methods([
+                    axum::http::Method::GET,
+                    axum::http::Method::POST,
+                    axum::http::Method::PUT,
+                    axum::http::Method::PATCH,
+                    axum::http::Method::DELETE,
+                ])
+                .allow_headers([
+                    axum::http::header::AUTHORIZATION,
+                    axum::http::header::CONTENT_TYPE,
+                    axum::http::HeaderName::from_static("idempotency-key"),
+                ]);
+            router = router.layer(cors);
+        }
+    }
+
+    router.with_state(state)
 }
 
 /// Inicializa banco, restauração pendente, admin inicial, backup diário e inicia o servidor HTTP.

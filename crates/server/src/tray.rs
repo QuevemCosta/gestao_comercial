@@ -49,6 +49,20 @@ enum TrayUserEvent {
 
 /// Executa o servidor com ícone na bandeja do sistema.
 pub fn run_with_tray(config: ServerConfig) -> anyhow::Result<()> {
+    // Impede duas instâncias simultâneas do servidor na mesma pasta de dados.
+    let Some(_instance_lock) = acquire_single_instance_lock(&config) else {
+        tracing::warn!("outra instância de gestao_servidor já está em execução");
+        let _ = MessageDialog::new()
+            .set_level(MessageLevel::Info)
+            .set_title(APP_TITLE)
+            .set_description(
+                "O Servidor Gestão Comercial já está em execução.\n\nVerifique o ícone na bandeja do sistema (próximo ao relógio).",
+            )
+            .set_buttons(MessageButtons::Ok)
+            .show();
+        return Ok(());
+    };
+
     let event_loop = EventLoop::<TrayUserEvent>::with_user_event()
         .build()
         .context("falha ao criar loop de eventos da bandeja do sistema")?;
@@ -506,5 +520,31 @@ fn open_folder_in_explorer(dir: &PathBuf) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+/// Adquire lock exclusivo em arquivo para impedir múltiplas instâncias simultâneas do servidor.
+/// O sistema operacional libera o lock automaticamente quando o processo encerra (mesmo em falha).
+fn acquire_single_instance_lock(config: &ServerConfig) -> Option<std::fs::File> {
+    let lock_dir = config
+        .database_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let _ = std::fs::create_dir_all(lock_dir);
+    let lock_path = lock_dir.join("gestao_servidor.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .ok()?;
+    match file.try_lock() {
+        Ok(()) => Some(file),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(std::fs::TryLockError::Error(err)) => {
+            tracing::warn!(error = %err, path = %lock_path.display(), "não foi possível adquirir lock de instância única");
+            Some(file)
+        }
     }
 }

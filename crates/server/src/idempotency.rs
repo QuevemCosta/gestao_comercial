@@ -41,17 +41,25 @@ where
     let now = Local::now().naive_local();
 
     let (status, json_body, events) = tokio::task::spawn_blocking(move || {
-        pool.write(|db| {
+        pool.write_as(user_id, |db| {
             if let Some(ref key) = idempotency_key {
-                if let Some((cached_status, cached_body)) = auth_store::find_idempotency_response(
+                match auth_store::lookup_idempotency_response(
                     db.connection(),
                     key,
                     user_id,
                     endpoint,
                     now,
                 )? {
-                    let status = StatusCode::from_u16(cached_status).unwrap_or(StatusCode::OK);
-                    return Ok((status, cached_body, Vec::new()));
+                    auth_store::IdempotencyLookup::Found { status_code, body } => {
+                        let status = StatusCode::from_u16(status_code).unwrap_or(StatusCode::OK);
+                        return Ok((status, body, Vec::new()));
+                    }
+                    auth_store::IdempotencyLookup::Conflict => {
+                        return Err(AppError::Conflict(
+                            "chave de idempotência já utilizada em outra operação".to_owned(),
+                        ));
+                    }
+                    auth_store::IdempotencyLookup::NotFound => {}
                 }
             }
 

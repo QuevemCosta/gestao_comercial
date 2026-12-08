@@ -212,10 +212,11 @@ impl StockRepository for SqliteUnitOfWork<'_> {
             ));
         }
 
+        let created_by = self.actor_id_string();
         conn.execute(
             "INSERT INTO stock_movements \
-             (id, product_id, kind, quantity_delta, balance_after, reason, reverses_movement_id, occurred_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (id, product_id, kind, quantity_delta, balance_after, reason, reverses_movement_id, occurred_at, created_by) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 movement.id().to_string(),
                 product_key,
@@ -225,6 +226,7 @@ impl StockRepository for SqliteUnitOfWork<'_> {
                 movement.reason(),
                 movement.reverses().map(|id| id.to_string()),
                 format_dt(movement.occurred_at()),
+                created_by,
             ],
         )
         .map_err(map_error)?;

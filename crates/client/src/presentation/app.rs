@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use gestao_comercial_protocol::{CreateUserRequest, Role, SetActiveRequest, UserDto};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -213,26 +214,28 @@ fn wire_multiuser(
             };
             let c = client.clone();
             let weak_ui = ui.as_weak();
-            std::thread::spawn(move || {
-                let outcome = run_async(async move { c.create_user(&req).await });
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak_ui.upgrade() else { return };
-                    match outcome {
-                        Ok(created) => {
-                            ui.set_new_user_username("".into());
-                            ui.set_new_user_fullname("".into());
-                            ui.set_new_user_password("".into());
-                            show_message(
-                                &ui,
-                                &format!("Usuário '{}' criado com sucesso.", created.username),
-                                false,
-                            );
-                            ui.invoke_refresh_users();
+            spawn_async(
+                async move { c.create_user(&req).await },
+                move |outcome| {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = weak_ui.upgrade() else { return };
+                        match outcome {
+                            Ok(created) => {
+                                ui.set_new_user_username("".into());
+                                ui.set_new_user_fullname("".into());
+                                ui.set_new_user_password("".into());
+                                show_message(
+                                    &ui,
+                                    &format!("Usuário '{}' criado com sucesso.", created.username),
+                                    false,
+                                );
+                                ui.invoke_refresh_users();
+                            }
+                            Err(err) => show_message(&ui, &err, true),
                         }
-                        Err(err) => show_message(&ui, &err, true),
-                    }
-                });
-            });
+                    });
+                },
+            );
         });
     }
 
@@ -243,28 +246,30 @@ fn wire_multiuser(
             let Ok(user_id) = uuid::Uuid::parse_str(id.as_str()) else { return };
             let c = client.clone();
             let weak_ui = weak.clone();
-            std::thread::spawn(move || {
-                let req = SetActiveRequest {
-                    active,
-                    expected_version: Some(i64::from(version)),
-                };
-                let outcome = run_async(async move { c.set_user_active(user_id, &req).await });
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak_ui.upgrade() else { return };
-                    match outcome {
-                        Ok(updated) => {
-                            let label = if updated.active { "ativado" } else { "desativado" };
-                            show_message(
-                                &ui,
-                                &format!("Usuário '{}' {label}.", updated.username),
-                                false,
-                            );
-                            ui.invoke_refresh_users();
+            let req = SetActiveRequest {
+                active,
+                expected_version: Some(i64::from(version)),
+            };
+            spawn_async(
+                async move { c.set_user_active(user_id, &req).await },
+                move |outcome| {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = weak_ui.upgrade() else { return };
+                        match outcome {
+                            Ok(updated) => {
+                                let label = if updated.active { "ativado" } else { "desativado" };
+                                show_message(
+                                    &ui,
+                                    &format!("Usuário '{}' {label}.", updated.username),
+                                    false,
+                                );
+                                ui.invoke_refresh_users();
+                            }
+                            Err(err) => show_message(&ui, &err, true),
                         }
-                        Err(err) => show_message(&ui, &err, true),
-                    }
-                });
-            });
+                    });
+                },
+            );
         });
     }
 
@@ -274,19 +279,21 @@ fn wire_multiuser(
 }
 
 fn fetch_users_async(client: ApiClient, weak: slint::Weak<MainWindow>) {
-    std::thread::spawn(move || {
-        let outcome = run_async(async move { client.list_users().await });
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            match outcome {
-                Ok(users) => {
-                    let rows: Vec<UserRow> = users.into_iter().map(user_dto_to_row).collect();
-                    ui.set_admin_users(model(rows));
+    spawn_async(
+        async move { client.list_users().await },
+        move |outcome| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                match outcome {
+                    Ok(users) => {
+                        let rows: Vec<UserRow> = users.into_iter().map(user_dto_to_row).collect();
+                        ui.set_admin_users(model(rows));
+                    }
+                    Err(err) => show_message(&ui, &err, true),
                 }
-                Err(err) => show_message(&ui, &err, true),
-            }
-        });
-    });
+            });
+        },
+    );
 }
 
 fn user_dto_to_row(u: UserDto) -> UserRow {
@@ -301,15 +308,35 @@ fn user_dto_to_row(u: UserDto) -> UserRow {
     }
 }
 
-fn run_async<T, F>(future: F) -> Result<T, String>
+fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
+    match RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|err| err.to_string())
+    }) {
+        Ok(rt) => Ok(rt),
+        Err(err) => Err(err.clone()),
+    }
+}
+
+fn spawn_async<T, F, C>(future: F, on_complete: C)
 where
-    F: std::future::Future<Output = Result<T, crate::api_client::ApiClientError>>,
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, crate::api_client::ApiClientError>> + Send + 'static,
+    C: FnOnce(Result<T, String>) + Send + 'static,
 {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| err.to_string())?;
-    rt.block_on(future).map_err(|err| err.to_string())
+    match shared_runtime() {
+        Ok(rt) => {
+            rt.spawn(async move {
+                let outcome = future.await.map_err(|err| err.to_string());
+                on_complete(outcome);
+            });
+        }
+        Err(err) => on_complete(Err(err)),
+    }
 }
 
 // ---------- Navegação ----------

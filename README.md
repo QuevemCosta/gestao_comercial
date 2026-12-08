@@ -1,8 +1,10 @@
 # Gestão Comercial
 
-Aplicação desktop em **Rust** para gestão comercial local e offline no **Windows**, construída com interface nativa em **[Slint](https://slint.dev)** e banco de dados embarcado **SQLite**.
+Aplicação desktop em **Rust** para gestão comercial no **Windows**, construída com interface nativa em **[Slint](https://slint.dev)**, servidor HTTP/SSE em **Axum** e banco de dados embarcado **SQLite (WAL)**.
 
-Centraliza a operação de empresas que atuam com **venda de produtos** e **locação de mesas, cadeiras e equipamentos**, incluindo controle de estoque, clientes, pedidos (WhatsApp, presencial ou outro canal), vendas, pagamentos, entregas, entregadores, relatórios gerenciais com exportação CSV e backup/restauração local.
+Funciona tanto em **modo local autônomo** (computador único) quanto em **modo multi-usuário em rede local (Cliente/Servidor)** com autenticação, controle de acesso por perfil (RBAC), sincronização em tempo real e gerenciamento do servidor pela bandeja do sistema.
+
+Centraliza a operação de empresas que atuam com **venda de produtos** e **locação de mesas, cadeiras e equipamentos**, incluindo controle de estoque, clientes, pedidos (WhatsApp, presencial ou outro canal), vendas, pagamentos, fluxo de caixa, entregas, entregadores, relatórios gerenciais com exportação CSV e backup/restauração.
 
 ---
 
@@ -14,9 +16,16 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 - **Clientes**: pessoa física ou jurídica, validação de dígitos verificadores de CPF/CNPJ, normalização de telefone/WhatsApp, endereço estruturado e busca por nome (sem acento), documento ou telefone.
 - **Pedidos**: rascunhos editáveis com origem (*WhatsApp*, *Presencial*, *Outro*), modalidade (*Entrega* ou *Retirada*), descontos por item e no pedido, e confirmação atômica em venda.
 - **Vendas e Pagamentos**: numeração sequencial anual (`V-AAAA-NNNN`), baixa automática de estoque na confirmação, estorno automático de estoque no cancelamento, separação entre estado operacional e financeiro, e suporte a pagamentos parciais ou integrais em *Dinheiro*, *PIX*, *Cartão de crédito* e *Cartão de débito* (com lançamento automático no Fluxo de Caixa).
-- **Fluxo de Caixa (MVP)**: gestão de contas financeiras (*Caixa*, *Banco*, *PIX*) com saldo inicial e saldo atual, categorias de receita e despesa pré-cadastradas e personalizáveis, lançamentos imutáveis de entrada, saída e transferência (dois movimentos vinculados), integração automática com pagamentos de vendas e locações, extrato filtrável com exportação CSV, resumo por dia/semana/mês e projeção simples com valores a receber.
+- **Fluxo de Caixa**: gestão de contas financeiras (*Caixa*, *Banco*, *PIX*) com saldo inicial e saldo atual, categorias de receita e despesa pré-cadastradas e personalizáveis, lançamentos imutáveis de entrada, saída e transferência (dois movimentos vinculados), integração automática com pagamentos de vendas e locações, extrato filtrável com exportação CSV, resumo por dia/semana/mês e projeção simples com valores a receber.
 - **Locações e Itens de Locação**: numeração anual (`L-AAAA-NNNN`), controle de disponibilidade por intervalo `[retirada, devolução)` (locações ativas atrasadas mantêm os itens comprometidos até a devolução), devoluções parciais ou totais com registro de itens devolvidos, danificados e perdidos, entradas/baixas auditadas do acervo e pagamentos próprios.
 - **Entregas e Entregadores**: cadastro de entregadores (com CPF opcional validado), criação de entregas a partir de pedidos confirmados, agendamento e reagendamento com histórico imutável, atribuição/reatribuição de entregadores com histórico, agenda diária e semanal, painel com 9 indicadores logísticos e integração com cancelamento de vendas.
+- **Multi-Usuário, Segurança e Concorrência**:
+  - Autenticação com senha protegida por **Argon2** e sessões por token Bearer (hash SHA-256 no banco).
+  - Controle de acesso por perfil (**RBAC**): *Administrador*, *Gerente* e *Operador*.
+  - Gerenciamento de usuários na tela de Configurações (exclusivo para Administradores).
+  - Controle de concorrência otimista (`version`) e idempotência (`Idempotency-Key`) em operações críticas de escrita.
+  - Sincronização em tempo real entre terminais via **SSE** (`GET /api/v1/events`) e **aviso persistente na interface** caso o servidor fique offline, com reconexão automática.
+- **Servidor na Bandeja do Sistema**: na versão release, `gestao_servidor.exe` inicia sem janela de console, exibindo um ícone na bandeja do Windows com status em tempo real e menu para **Parar/Iniciar**, **Reiniciar**, **Realizar backup**, **Abrir pasta de backups** e **Sair**.
 - **Relatórios Gerenciais (12 relatórios + CSV)**: consultas por período ou situação atual com exportação em CSV UTF-8 com BOM e separador `;` (pronto para abrir no Excel em português).
 - **Configurações e Continuidade**: visualização dos caminhos ativos e versão do esquema do banco, backup manual, backup automático diário e restauração segura na inicialização.
 
@@ -25,29 +34,79 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 ## Requisitos (Usuário Final)
 
 - **Sistema operacional**: Windows 10 ou 11 (64 bits).
-- **Dependências externas**: nenhuma. O SQLite (compilado com `rusqlite` `bundled`) e a interface gráfica Slint estão embutidos no executável.
+- **Dependências externas**: nenhuma. O SQLite (compilado com `rusqlite` `bundled`), o servidor Axum e a interface gráfica Slint estão embutidos nos executáveis.
 
 ---
 
-## Instalação
+## Instalação e Modos de Operação
 
 ### Opção 1 — Instalador Windows (recomendada)
 
-1. Execute o instalador `GestaoComercial-Setup-1.0.0.exe` (gerado a partir de `installer/gestao_comercial.iss`, com privilégios de administrador).
-2. O aplicativo será instalado por padrão em `C:\GestaoComercial`, com a subpasta `C:\GestaoComercial\Dados` configurada com permissão de escrita para usuários locais (`users-modify`).
-3. Opcionalmente, marque a criação de atalho na área de trabalho.
-4. Na desinstalação, a pasta `Dados` é preservada para evitar perda de dados.
+Execute `GestaoComercial-Setup-1.0.0.exe` (gerado a partir de `installer/gestao_comercial.iss`, com privilégios de administrador) e escolha o modo adequado:
 
-### Opção 2 — Execução portátil
+1. **PC Principal (Servidor da Loja + Terminal)**:
+   - Instala `gestao_comercial.exe` e `gestao_servidor.exe` em `C:\GestaoComercial`.
+   - Cria a pasta `C:\GestaoComercial\Dados` com permissão `users-modify`.
+   - Libera a porta TCP `8080` no Firewall do Windows (rede privada) e opcionalmente configura o servidor para iniciar automaticamente com o Windows.
+   - Gera `terminal.conf` apontando o cliente local para `http://127.0.0.1:8080`.
+2. **Terminal Adicional (Rede Local)**:
+   - Instala apenas o cliente `gestao_comercial.exe`.
+   - Solicita o endereço do PC Principal (ex.: `http://192.168.0.10:8080`) e grava em `terminal.conf`.
+3. **Computador Único (Modo Local sem Servidor)**:
+   - Instala apenas `gestao_comercial.exe` operando diretamente sobre o banco SQLite local.
 
-1. Copie `gestao_comercial.exe` para uma pasta com permissão de escrita (por exemplo, `C:\GestaoComercial`).
-2. Dê dois cliques no executável para iniciar o sistema.
+Na desinstalação, a pasta `Dados` é preservada para evitar perda de banco e backups.
+
+### Opção 2 — Execução portátil e descoberta do servidor
+
+O cliente `gestao_comercial.exe` decide automaticamente entre modo multi-usuário e modo local nesta ordem de prioridade (`crates/client/src/terminal_config.rs`):
+
+1. Variável de ambiente `GESTAO_SERVER_URL` (ex.: `http://192.168.0.10:8080`).
+2. Arquivo `terminal.conf` na mesma pasta do executável contendo `server_url=http://...`.
+3. Ausência de ambos: abre em **modo local autônomo**.
+
+---
+
+## Servidor da Loja (`gestao_servidor.exe`)
+
+### Bandeja do sistema (System Tray)
+
+Na versão release, o servidor inicia silenciosamente sem abrir janela de console e permanece acessível pelo ícone na bandeja do Windows:
+
+- **Status em tempo real**: tooltip e item superior indicam `● Servidor ativo (porta 8080)`, `○ Servidor parado`, `Reiniciando servidor...` ou erro de inicialização.
+- **Realizar backup**: gera um snapshot consistente (`VACUUM INTO`) mesmo com terminais conectados (ou com o servidor parado) e exibe confirmação com o arquivo criado.
+- **Parar servidor / Iniciar servidor**: encerra graciosamente as conexões HTTP/SSE e libera a porta, permitindo religar o servidor a qualquer momento.
+- **Reiniciar servidor**: para graciosamente, aplica eventual restauração pendente (`.restaurar`) e reinicia na mesma porta.
+- **Abrir pasta de backups**: abre diretamente o diretório de backups no Windows Explorer.
+- **Sair**: encerra o servidor com segurança e remove o ícone da bandeja.
+
+### Variáveis de ambiente e acesso inicial
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `GESTAO_SERVER_BIND` | `0.0.0.0:8080` | Endereço e porta de escuta HTTP/SSE |
+| `GESTAO_ADMIN_USER` | `admin` | Usuário administrador criado no primeiro boot |
+| `GESTAO_ADMIN_PASSWORD` | `admin123` | Senha inicial do administrador (altere após o primeiro acesso) |
+| `GESTAO_SERVER_HEADLESS` | *(desativado)* | Defina `1` ou `true` (ou passe `--headless`) para rodar sem ícone na bandeja |
+
+### Perfis de acesso (RBAC)
+
+- **Administrador (`admin`)**: acesso total, incluindo gestão de usuários e backups administrativos.
+- **Gerente (`manager`)**: operações comerciais/logísticas, cancelamento de vendas, fluxo de caixa e relatórios gerenciais.
+- **Operador (`operator`)**: operações diárias de atendimento, produtos/estoque, clientes, pedidos, vendas, pagamentos, locações e entregas.
+
+### Comportamento do cliente quando o servidor cai
+
+Quando o cliente está conectado em modo multi-usuário e o servidor para ou perde comunicação:
+- Um banner persistente **⚠ Servidor offline** aparece no topo da janela (e o cartão do usuário na barra lateral muda para `● Servidor offline`).
+- O cliente tenta reconectar automaticamente a cada 2–5 segundos.
+- Assim que o servidor volta a responder, o banner desaparece automaticamente, o status é atualizado (`Reconectado às HH:MM:SS`) e os dados da tela ativa são recarregados.
 
 ---
 
 ## Armazenamento de Dados
 
-Na inicialização, a aplicação escolhe a pasta de dados nesta ordem de prioridade (`src/infrastructure/config.rs`):
+Na inicialização, a pasta de dados é resolvida nesta ordem de prioridade (`crates/core/src/infrastructure/config.rs`):
 
 1. **`<pasta_do_executavel>\Dados`** (ex.: `C:\GestaoComercial\Dados`), sempre que a pasta puder ser criada e gravada.
 2. **Fallback**: `%LOCALAPPDATA%\GestaoComercial\data` (ou `.\dados` caso o diretório local do usuário não esteja disponível).
@@ -58,32 +117,29 @@ Dentro da pasta de dados ativa (`<DADOS>`), são mantidos os seguintes arquivos:
 
 | Conteúdo | Local |
 |---|---|
-| Banco de dados SQLite | `<DADOS>\gestao_comercial.db` |
+| Banco de dados SQLite (WAL) | `<DADOS>\gestao_comercial.db` |
 | Logs diários | `<DADOS>\logs\gestao_comercial.log.AAAA-MM-DD` |
 | Backups (manuais e automáticos) | `<DADOS>\backups\` |
 | Exportações de relatórios (CSV) | `<DADOS>\exportacoes\` |
-
-Todos os caminhos em uso e a versão atual do esquema aparecem na tela **Configurações**.
 
 ---
 
 ## Backup, Restauração e Logs
 
 ### Backup automático diário
-- Ao abrir o sistema, é criado automaticamente um backup consistente (`VACUUM INTO`) com o nome `auto-AAAAMMDD-HHMMSS.db`, caso ainda não exista um backup automático do dia.
+- Na inicialização (do servidor no modo multi-usuário, ou do cliente no modo local), é criado automaticamente um backup consistente (`VACUUM INTO`) com o nome `auto-AAAAMMDD-HHMMSS.db`, caso ainda não exista um backup automático do dia.
 - Cada backup automático passa por verificação de integridade (`PRAGMA integrity_check`) e validação de versão do esquema.
 - Política de retenção: o sistema mantém os **30 backups automáticos mais recentes** e remove apenas automáticos excedentes — backups manuais nunca são apagados automaticamente.
 
 ### Backup manual
-1. Abra a tela **Configurações**.
-2. Clique em **Criar backup agora**.
-3. Será gerado o arquivo `backup-AAAAMMDD-HHMMSS.db` em `<DADOS>\backups\`. Recomenda-se guardar cópias externas (pendrive ou nuvem).
+- **Pela bandeja do servidor**: clique com o botão direito no ícone do servidor → **Realizar backup**.
+- **Pela tela Configurações** (modo local): clique em **Criar backup agora**.
+- **Pela API (Admin)**: `POST /api/v1/admin/backups`.
+- Gera o arquivo `backup-AAAAMMDD-HHMMSS.db` em `<DADOS>\backups\`. Recomenda-se guardar cópias externas (pendrive ou nuvem).
 
 ### Restauração segura em duas etapas
-1. Abra **Configurações** e selecione o backup na lista.
-2. Marque **Entendo que os dados atuais serão substituídos**.
-3. Clique em **Preparar restauração** — o backup é validado (`integrity_check` e `user_version`) e copiado para `<DADOS>\gestao_comercial.db.restaurar`.
-4. Feche e abra o sistema novamente.
+1. Prepare a restauração (na tela **Configurações** em modo local, ou copiando um backup validado para `<DADOS>\gestao_comercial.db.restaurar`).
+2. Reinicie o aplicativo (ou clique em **Reiniciar servidor** na bandeja do sistema).
 
 A substituição ocorre somente na inicialização, antes de o banco ser aberto. O banco anterior (e seus arquivos `-wal`/`-shm`, se existirem) é preservado na mesma pasta com o nome `gestao_comercial.antes-restauracao-AAAAMMDD-HHMMSS.db`. Se a restauração falhar, o erro é registrado no log e o sistema continua utilizando o banco atual.
 
@@ -101,7 +157,7 @@ Os logs operacionais e erros críticos (incluindo hook de pânico) são gravados
 - **Estoque**: Produtos, Categorias, Estoque.
 - **Locações**: Locações, Itens de locação.
 - **Logística**: Entregas, Entregadores.
-- **Sistema**: Relatórios, Configurações.
+- **Sistema**: Relatórios, Configurações (inclui gestão de usuários no modo multi-usuário para Admin).
 
 ### Relatórios disponíveis (12 tipos)
 
@@ -134,56 +190,53 @@ Quando as datas **De** / **Até** (`dd/mm/aaaa`) são deixadas em branco, o sist
 ### Comandos Cargo
 
 ```bash
-cargo build                # compilação de desenvolvimento
-cargo test                 # executa testes unitários e de integração
-cargo clippy --all-targets # análise estática
-cargo run                  # executa a aplicação em modo de desenvolvimento
-cargo build --release      # gera target\release\gestao_comercial.exe (LTO + strip + ícone)
+cargo build --workspace                     # compila todos os crates em debug
+cargo test --workspace                      # executa toda a suíte de testes (core, server, client)
+cargo clippy --workspace --all-targets      # análise estática
+cargo run -p gestao-comercial-server        # executa o servidor em modo debug (com console + bandeja)
+cargo run -p gestao_comercial               # executa o cliente desktop em modo debug
+cargo build --release --workspace           # gera gestao_comercial.exe e gestao_servidor.exe (LTO + strip + ícone)
 ```
 
 ### Geração do instalador Windows
 
-1. Compile o binário de release: `cargo build --release` (o `build.rs` compila `ui/app.slint` e embute `assets/icon.ico` via `winres`).
+1. Compile os binários de release: `cargo build --release --workspace`.
 2. Compile `installer/gestao_comercial.iss` com o Inno Setup (`iscc installer\gestao_comercial.iss`).
 3. O instalador será gerado em `dist\GestaoComercial-Setup-1.0.0.exe`.
 
-### Estrutura do Projeto
+### Estrutura do Projeto (Cargo Workspace)
 
 ```text
 gestao_comercial/
-├── Cargo.toml                 # Manifesto, dependências e perfil release (LTO + strip)
-├── build.rs                   # Compilação do ui/app.slint e incorporação de assets/icon.ico
+├── Cargo.toml                     # Workspace (4 crates), dependências compartilhadas e perfil release
 ├── assets/
-│   └── icon.ico               # Ícone do executável e do instalador
+│   └── icon.ico                   # Ícone dos executáveis, bandeja do sistema e instalador
 ├── installer/
-│   └── gestao_comercial.iss   # Script Inno Setup para empacotamento Windows x64
-├── migrations/                # Esquema SQLite versionado (001 a 007)
+│   └── gestao_comercial.iss       # Script Inno Setup (modos Servidor+Terminal, Terminal e Local)
+├── migrations/                    # Esquema SQLite versionado (001 a 008)
 ├── ui/
-│   ├── components.slint       # Structs compartilhadas, tema e componentes reutilizáveis Slint
-│   └── app.slint              # Janela principal (MainWindow) e 14 telas da aplicação
-├── src/
-│   ├── main.rs                # Bootstrap: config, logs, migração legada, restore, backup diário, UI
-│   ├── lib.rs                 # Raiz da biblioteca (#![deny(unsafe_code)])
-│   ├── domain/                # Entidades, objetos de valor, regras de negócio e traits de repositório
-│   ├── application/           # Casos de uso, Clock injetável e contratos UnitOfWork/Transactor
-│   ├── infrastructure/        # SQLite (rusqlite), repositórios, migrações, backup, config e logs
-│   └── presentation/          # Controladores, formatadores e binding com a janela Slint
-├── tests/                     # 10 suítes de testes de integração com SQLite em memória
+│   ├── components.slint           # Structs compartilhadas, tema e componentes reutilizáveis Slint
+│   └── app.slint                  # Janela principal (MainWindow), login e 17 telas
+├── crates/
+│   ├── protocol/                  # DTOs compartilhados, Role (RBAC) e eventos SSE (ServerEvent)
+│   ├── core/                      # Núcleo de negócio (#![deny(unsafe_code)]): domain, application, infrastructure
+│   ├── server/                    # Binário gestao_servidor (Axum, auth, idempotência, SSE, bandeja do sistema)
+│   └── client/                    # Binário gestao_comercial (Slint UI, login, ApiClient/SSE, controladores)
 └── docs/
-    └── ARQUITETURA.md         # Documentação técnica detalhada (arquitetura, regras e banco)
+    └── ARQUITETURA.md             # Documentação técnica detalhada (workspace, API, regras, banco e testes)
 ```
 
 ### Migrações de Banco de Dados
 
-O esquema usa `PRAGMA user_version` (atualmente na **versão 7**, arquivos `001` a `007` em `migrations/`).
+O esquema usa `PRAGMA user_version` (atualmente na **versão 8**, arquivos `001` a `008` em `migrations/`).
 
 - **Nunca edite migrações já aplicadas.**
-- Toda evolução de esquema deve ser adicionada em um novo arquivo `.sql` numerado sequencialmente e registrada no slice `MIGRATIONS` em `src/infrastructure/migrations.rs`.
+- Toda evolução de esquema deve ser adicionada em um novo arquivo `.sql` numerado sequencialmente e registrada no slice `MIGRATIONS` em `crates/core/src/infrastructure/migrations.rs`.
 - A aplicação recusa abrir bancos com `user_version` superior ao suportado pela build (`StorageError::SchemaTooNew`).
 
 ### Documentação Técnica
 
-Para detalhes sobre a arquitetura em camadas, entidades, invariantes de negócio, máquinas de estado, modelo relacional SQLite, triggers de imutabilidade e estratégia de testes, consulte [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+Para detalhes sobre o workspace multi-crate, arquitetura em camadas, entidades, invariantes de negócio, máquinas de estado, API HTTP/SSE, modelo relacional SQLite, triggers de imutabilidade, bandeja do servidor e estratégia de testes, consulte [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ---
 

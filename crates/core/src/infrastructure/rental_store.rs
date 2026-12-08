@@ -105,10 +105,11 @@ impl RentalRepository for SqliteUnitOfWork<'_> {
         let rental_key = rental.id().to_string();
         let period = rental.period();
 
+        let created_by = self.actor_id_string();
         conn.execute(
             "INSERT INTO rentals (id, number, customer_id, status, pickup_at, expected_return_at, \
-             discount_cents, cancelled_reason, picked_up_at, closed_at, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             discount_cents, cancelled_reason, picked_up_at, closed_at, created_at, updated_at, created_by) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 rental_key,
                 rental.number(),
@@ -122,6 +123,7 @@ impl RentalRepository for SqliteUnitOfWork<'_> {
                 rental.closed_at().map(format_dt),
                 format_dt(rental.created_at()),
                 format_dt(rental.updated_at()),
+                created_by,
             ],
         )
         .map_err(map_error)?;

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use uuid::Uuid;
 
 use crate::application::error::AppError;
 use crate::application::unit_of_work::{Transactor, UnitOfWork};
@@ -19,6 +20,7 @@ const DEFAULT_READER_POOL_SIZE: usize = 6;
 /// Conexão com o banco SQLite local. Único ponto que abre conexões.
 pub struct Database {
     conn: Connection,
+    active_actor: Option<Uuid>,
 }
 
 impl Database {
@@ -49,7 +51,22 @@ impl Database {
 
         register_functions(&conn)?;
         migrations::apply(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            active_actor: None,
+        })
+    }
+
+    /// Executa `f` com o `user_id` ativo associado à conexão (para preencher `created_by` em inserções).
+    pub fn with_actor<T, F>(&mut self, actor: Option<Uuid>, f: F) -> T
+    where
+        F: FnOnce(&mut Self) -> T,
+    {
+        let previous = self.active_actor;
+        self.active_actor = actor;
+        let result = f(self);
+        self.active_actor = previous;
+        result
     }
 
     pub fn connection(&self) -> &Connection {
@@ -99,7 +116,7 @@ impl Transactor for ReadDatabase {
             .conn
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(to_app_error)?;
-        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx });
+        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx, actor: None });
         Ok(unit)
     }
 }
@@ -152,6 +169,19 @@ impl SqlitePool {
         f(&mut guard)
     }
 
+    /// Executa uma operação de escrita serializada associando o `user_id` autenticado à conexão
+    /// para rastreabilidade automática em `created_by`.
+    pub fn write_as<T, F>(&self, actor_id: Uuid, f: F) -> Result<T, AppError>
+    where
+        F: FnOnce(&mut Database) -> Result<T, AppError>,
+    {
+        let mut guard = self
+            .writer
+            .lock()
+            .map_err(|_| AppError::Storage("lock de escrita do banco foi envenenado".to_owned()))?;
+        guard.with_actor(Some(actor_id), f)
+    }
+
     /// Executa uma consulta em uma das conexões somente leitura do pool (sem bloquear escritas).
     pub fn read<T, F>(&self, f: F) -> Result<T, AppError>
     where
@@ -184,11 +214,16 @@ fn register_functions(conn: &Connection) -> Result<(), StorageError> {
 /// Ao ser descartada sem `commit`, a transação é desfeita automaticamente.
 pub struct SqliteUnitOfWork<'a> {
     tx: Transaction<'a>,
+    actor: Option<Uuid>,
 }
 
 impl SqliteUnitOfWork<'_> {
     pub(crate) fn conn(&self) -> &Connection {
         &self.tx
+    }
+
+    pub(crate) fn actor_id_string(&self) -> Option<String> {
+        self.actor.map(|id| id.to_string())
     }
 }
 
@@ -201,20 +236,22 @@ impl UnitOfWork for SqliteUnitOfWork<'_> {
 
 impl Transactor for Database {
     fn begin(&mut self) -> Result<Box<dyn UnitOfWork + '_>, AppError> {
+        let actor = self.active_actor;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(to_app_error)?;
-        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx });
+        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx, actor });
         Ok(unit)
     }
 
     fn begin_read(&mut self) -> Result<Box<dyn UnitOfWork + '_>, AppError> {
+        let actor = self.active_actor;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(to_app_error)?;
-        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx });
+        let unit: Box<dyn UnitOfWork + '_> = Box::new(SqliteUnitOfWork { tx, actor });
         Ok(unit)
     }
 }

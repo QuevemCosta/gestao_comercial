@@ -101,10 +101,17 @@ async fn login(
     State(state): State<AppState>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, ApiError> {
+    let rate_key = req.username.trim().to_lowercase();
+    if let Some(retry_secs) = state.login_limiter.check_blocked(&rate_key) {
+        return Err(ApiError::too_many_requests(format!(
+            "muitas tentativas de login falhas; aguarde {retry_secs} segundos antes de tentar novamente"
+        )));
+    }
+
     let pool = state.pool.clone();
     let now = Local::now().naive_local();
 
-    let (user, token) = tokio::task::spawn_blocking(move || {
+    let outcome = tokio::task::spawn_blocking(move || {
         pool.write(|db| {
             let (user, token) = auth_store::login(
                 db.connection_mut(),
@@ -126,11 +133,19 @@ async fn login(
         })
     })
     .await
-    .map_err(|err| ApiError::internal(err.to_string()))?
-    .map_err(|err| match err {
-        AppError::Conflict(msg) => ApiError::unauthorized(msg),
-        other => ApiError::from(other),
-    })?;
+    .map_err(|err| ApiError::internal(err.to_string()))?;
+
+    let (user, token) = match outcome {
+        Ok(pair) => {
+            state.login_limiter.record_success(&rate_key);
+            pair
+        }
+        Err(AppError::Conflict(msg)) => {
+            state.login_limiter.record_failure(&rate_key);
+            return Err(ApiError::unauthorized(msg));
+        }
+        Err(other) => return Err(ApiError::from(other)),
+    };
 
     Ok(Json(LoginResponse {
         token,
@@ -172,10 +187,7 @@ async fn me(State(state): State<AppState>, auth: AuthUser) -> Result<Json<UserDt
 
     let user = tokio::task::spawn_blocking(move || {
         pool.read(|db| {
-            let users = auth_store::list_users(db.connection())?;
-            users
-                .into_iter()
-                .find(|u| u.id() == user_id)
+            auth_store::find_user_by_id(db.connection(), user_id)?
                 .ok_or(AppError::NotFound("usuário"))
         })
     })
@@ -193,15 +205,17 @@ async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     let pool = state.pool.clone();
     let user_id = auth.actor.user_id;
+    let current_token = auth.raw_token;
     let now = Local::now().naive_local();
 
     tokio::task::spawn_blocking(move || {
         pool.write(|db| {
-            auth_store::change_password(
+            auth_store::change_password_keep_session(
                 db.connection_mut(),
                 user_id,
                 &req.current_password,
                 &req.new_password,
+                Some(&current_token),
                 now,
             )?;
             auth_store::record_user_audit(
@@ -210,7 +224,7 @@ async fn change_password(
                 "troca_senha",
                 "usuario",
                 Some(user_id),
-                "senha atualizada pelo próprio usuário",
+                "senha atualizada e demais sessões revogadas",
                 now,
             )?;
             Ok(())
@@ -785,7 +799,7 @@ async fn cancel_sale(
     let now = Local::now().naive_local();
 
     let (cancellation, product_ids) = tokio::task::spawn_blocking(move || {
-        pool.write(|db| {
+        pool.write_as(actor_id, |db| {
             let clock = SystemClock;
             let cancellation = Sales::new(db, &clock).cancel(sale_id, &req.reason)?;
             let product_ids: Vec<Uuid> = cancellation
