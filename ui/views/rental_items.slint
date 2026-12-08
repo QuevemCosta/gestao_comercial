@@ -1,0 +1,290 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    RentalItemRow, Theme, FormInput, FormTextArea, BlockHeader, Card,
+    SectionTitle, HelpLabel, ActionButton, LinkButton, ListRow, TableHead,
+    ConfirmDangerButton, StatusBadge, CountPill, RowActionButton,
+    RefreshButton, EmptyState
+} from "../components.slint";
+
+export component RentalItemsView inherits VerticalLayout {
+    in-out property <int> rental-item-tab: 0;
+    in property <bool> rental-item-active: true;
+    in property <[RentalItemRow]> rental-items: [];
+    in property <string> rental-item-id: "";
+    in-out property <string> rental-item-name: "";
+    in-out property <string> rental-item-description: "";
+    in-out property <string> rental-item-category: "";
+    in-out property <string> rental-item-price: "";
+    in-out property <string> rental-item-notes: "";
+    in-out property <string> rental-item-initial: "0";
+    in-out property <string> rental-item-units: "";
+    in-out property <string> rental-item-reason: "";
+    in-out property <bool> confirm-writeoff-rental-item: false;
+
+    callback refresh-rental-items();
+    callback new-rental-item();
+    callback select-rental-item(string);
+    callback save-rental-item();
+    callback toggle-rental-item(string);
+    callback add-rental-units();
+    callback write-off-rental-units();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Itens de Locação"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Mesas, cadeiras e equipamentos disponíveis no acervo de locação"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        if root.rental-item-tab == 0 : VerticalLayout {
+            alignment: center;
+            ActionButton { text: "+ Novo Item"; primary: true; clicked => { root.new-rental-item(); } }
+        }
+
+        if root.rental-item-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.refresh-rental-items(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM =================
+    if root.rental-item-tab == 0 : Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                SectionTitle { text: "Acervo de locação"; font-size: 14px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                CountPill { text: root.rental-items.length == 1 ? "1 item" : root.rental-items.length + " itens"; }
+            }
+
+            TableHead {
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text { text: "Nome"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Categoria"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Total"; width: 75px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "Valor"; width: 100px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "Situação"; width: 85px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Ação"; width: 84px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    for row in root.rental-items : ListRow {
+                        height: 44px;
+                        selected: row.id == root.rental-item-id;
+                        clicked => { root.select-rental-item(row.id); }
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text { text: row.name; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.category; width: 130px; font-size: 12px; overflow: elide; vertical-alignment: center; color: Theme.text-muted; }
+                            Text { text: row.total; width: 75px; font-size: 13px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.price; width: 100px; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                            VerticalLayout {
+                                width: 85px;
+                                alignment: center;
+                                StatusBadge { text: row.status; }
+                            }
+                            VerticalLayout {
+                                width: 84px;
+                                alignment: center;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    RowActionButton { text: "Editar"; clicked => { root.select-rental-item(row.id); } }
+                                }
+                            }
+                        }
+                    }
+                    if root.rental-items.length == 0 : EmptyState {
+                        icon-name: "rental-items";
+                        title: "Nenhum item de locação cadastrado";
+                        subtitle: "Clique em \"+ Novo Item\" para adicionar mesas, cadeiras ou equipamentos.";
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: FORMULÁRIO =================
+    if root.rental-item-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton { text: "← Voltar para listagem"; clicked => { root.rental-item-tab = 0; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    StatusBadge { text: root.rental-item-id == "" ? "Novo item" : "Editando item"; }
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "1";
+                            title: root.rental-item-id == "" ? "Novo item de locação" : "Dados do item de locação";
+                            subtitle: "Dados comerciais e quantidade disponível para aluguel.";
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Nome do item *"; help: "Nome do item como aparece nas locações. Exemplo: Mesa redonda 1,20 m."; }
+                            FormInput { placeholder-text: "Ex.: Mesa redonda 1,20 m"; text <=> root.rental-item-name; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Categoria"; help: "Grupo do item. Exemplo: Mobiliário, Decoração."; }
+                                FormInput { placeholder-text: "Ex.: Mobiliário"; text <=> root.rental-item-category; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Valor unitário (R$) *"; help: "Valor da locação por unidade e período. Exemplo: 5,00."; }
+                                FormInput { placeholder-text: "Ex.: 5,00"; text <=> root.rental-item-price; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Descrição"; help: "Detalhes opcionais do item, como cor e material."; }
+                                FormInput { placeholder-text: "Ex.: Branca, dobrável"; text <=> root.rental-item-description; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Quantidade total *"; help: "Definida no cadastro; depois ajuste em Estoque de locação."; }
+                                FormInput { placeholder-text: "Ex.: 50"; text <=> root.rental-item-initial; enabled: root.rental-item-id == ""; }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Observações"; help: "Informações internas sobre o item."; }
+                            FormTextArea {
+                                placeholder-text: "Adicione informações importantes sobre este item...";
+                                text <=> root.rental-item-notes;
+                            }
+                        }
+                    }
+                }
+
+                if root.rental-item-id != "" : Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        BlockHeader {
+                            icon: "2";
+                            title: "Estoque de locação";
+                            subtitle: "Acrescente novas unidades compradas ou dê baixa por perda/quebra.";
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Quantidade *"; help: "Unidades a acrescentar ou dar baixa. Exemplo: 4."; }
+                                FormInput { placeholder-text: "Ex.: 4"; text <=> root.rental-item-units; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Motivo *"; help: "Obrigatório. Exemplo: compra nova, cadeira quebrada na festa."; }
+                                FormInput { placeholder-text: "Ex.: Compra nova ou quebra"; text <=> root.rental-item-reason; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ActionButton {
+                                text: "Adicionar unidades";
+                                clicked => { root.add-rental-units(); }
+                            }
+                            ConfirmDangerButton {
+                                label: "Dar baixa";
+                                prompt: "Confirmar baixa?";
+                                confirm-label: "Sim";
+                                confirming <=> root.confirm-writeoff-rental-item;
+                                confirmed => { root.write-off-rental-units(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+
+                // Rodapé padronizado
+                HorizontalLayout {
+                    spacing: 10px;
+                    vertical-stretch: 0;
+
+                    Text {
+                        text: "Campos marcados com * são obrigatórios.";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if root.rental-item-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-rental-item(); } }
+                    if root.rental-item-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.rental-item-tab = 0; } }
+                    if root.rental-item-id != "" : ActionButton {
+                        text: root.rental-item-active ? "Desativar" : "Reativar";
+                        clicked => { root.toggle-rental-item(root.rental-item-id); }
+                    }
+                    ActionButton { text: "Salvar item"; primary: true; clicked => { root.save-rental-item(); } }
+                }
+            }
+        }
+    }
+}

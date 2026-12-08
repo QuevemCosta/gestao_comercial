@@ -215,8 +215,9 @@ gestao_comercial/
 │   └── gestao_comercial.iss       # Script Inno Setup (modos Servidor+Terminal, Terminal e Local)
 ├── migrations/                    # Esquema SQLite versionado (001 a 008)
 ├── ui/
-│   ├── components.slint           # Structs compartilhadas, tema e componentes reutilizáveis Slint
-│   └── app.slint                  # Janela principal (MainWindow), login e 17 telas
+│   ├── components.slint           # Structs compartilhadas, tema e componentes reutilizáveis (incl. Sidebar e banners)
+│   ├── app.slint                  # Shell da janela principal (MainWindow), roteamento de telas e reexportação do LoginWindow
+│   └── views/                     # Uma tela Slint por arquivo (dashboard, orders, sales, payments, customers, cash_flow, products, stock, rentals, rental_items, deliveries, deliverers, reports, settings, login)
 ├── crates/
 │   ├── protocol/                  # DTOs compartilhados, Role (RBAC) e eventos SSE (ServerEvent)
 │   ├── core/                      # Núcleo de negócio (#![deny(unsafe_code)]): domain, application, infrastructure

@@ -1,0 +1,222 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    DelivererRow, Theme, FormInput, FormTextArea, BlockHeader, Card,
+    SectionTitle, HelpLabel, ActionButton, LinkButton, ListRow, TableHead,
+    StatusBadge, CountPill, RowActionButton, RefreshButton, EmptyState
+} from "../components.slint";
+
+export component DeliverersView inherits VerticalLayout {
+    in-out property <int> deliverer-tab: 0;
+    in property <bool> deliverer-active: true;
+    in property <[DelivererRow]> deliverers: [];
+    in property <string> deliverer-id: "";
+    in-out property <string> deliverer-name: "";
+    in-out property <string> deliverer-phone: "";
+    in-out property <string> deliverer-document: "";
+    in-out property <string> deliverer-notes: "";
+
+    callback refresh-deliverers();
+    callback new-deliverer();
+    callback select-deliverer(string);
+    callback save-deliverer();
+    callback toggle-deliverer(string);
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Entregadores"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Cadastro das pessoas responsáveis pelas entregas"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        if root.deliverer-tab == 0 : VerticalLayout {
+            alignment: center;
+            ActionButton { text: "+ Novo Entregador"; primary: true; clicked => { root.new-deliverer(); } }
+        }
+
+        if root.deliverer-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.refresh-deliverers(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM =================
+    if root.deliverer-tab == 0 : Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                SectionTitle { text: "Equipe de entrega"; font-size: 14px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                CountPill { text: root.deliverers.length == 1 ? "1 entregador" : root.deliverers.length + " entregadores"; }
+            }
+
+            TableHead {
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text { text: "Nome"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Telefone"; width: 135px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "CPF"; width: 135px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Situação"; width: 85px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Ação"; width: 84px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    for row in root.deliverers : ListRow {
+                        height: 44px;
+                        selected: row.id == root.deliverer-id;
+                        clicked => { root.select-deliverer(row.id); }
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text { text: row.name; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.phone; width: 135px; font-size: 13px; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.document; width: 135px; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
+                            VerticalLayout {
+                                width: 85px;
+                                alignment: center;
+                                StatusBadge { text: row.status; }
+                            }
+                            VerticalLayout {
+                                width: 84px;
+                                alignment: center;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    RowActionButton { text: "Editar"; clicked => { root.select-deliverer(row.id); } }
+                                }
+                            }
+                        }
+                    }
+                    if root.deliverers.length == 0 : EmptyState {
+                        icon-name: "deliverers";
+                        title: "Nenhum entregador cadastrado";
+                        subtitle: "Clique em \"+ Novo Entregador\" para cadastrar sua equipe.";
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: FORMULÁRIO =================
+    if root.deliverer-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton { text: "← Voltar para listagem"; clicked => { root.deliverer-tab = 0; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    StatusBadge { text: root.deliverer-id == "" ? "Novo entregador" : "Editando entregador"; }
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "1";
+                            title: root.deliverer-id == "" ? "Novo entregador" : "Dados do entregador";
+                            subtitle: "Dados de contato e identificação do entregador.";
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Nome completo *"; help: "Nome da pessoa que faz as entregas. Exemplo: Carlos Silva."; }
+                            FormInput { placeholder-text: "Ex.: Carlos Silva"; text <=> root.deliverer-name; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Telefone *"; help: "Com DDD. É o contato usado na entrega."; }
+                                FormInput { placeholder-text: "Ex.: (85) 98888-7777"; text <=> root.deliverer-phone; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "CPF (opcional)"; help: "Opcional. Exemplo: 111.444.777-35."; }
+                                FormInput { placeholder-text: "Ex.: 111.444.777-35"; text <=> root.deliverer-document; }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Observações"; help: "Informações internas, como dias disponíveis ou veículo."; }
+                            FormTextArea {
+                                placeholder-text: "Adicione informações sobre veículo, horários ou disponibilidade...";
+                                text <=> root.deliverer-notes;
+                            }
+                        }
+                    }
+                }
+
+                // Rodapé padronizado
+                HorizontalLayout {
+                    spacing: 10px;
+                    vertical-stretch: 0;
+
+                    Text {
+                        text: "Campos marcados com * são obrigatórios.";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if root.deliverer-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-deliverer(); } }
+                    if root.deliverer-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.deliverer-tab = 0; } }
+                    if root.deliverer-id != "" : ActionButton {
+                        text: root.deliverer-active ? "Desativar" : "Reativar";
+                        clicked => { root.toggle-deliverer(root.deliverer-id); }
+                    }
+                    ActionButton { text: "Salvar entregador"; primary: true; clicked => { root.save-deliverer(); } }
+                }
+            }
+        }
+    }
+}

@@ -44,12 +44,14 @@ pub fn run_with_session(
     session: Option<AuthenticatedSession>,
 ) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     let controller = Rc::new(RefCell::new(Controller::with_config(db, config)));
 
     ui.set_report_kind_options(model(report_kind_options()));
     refresh_or_report(&ui, &controller);
 
     wire_navigation(&ui, &controller);
+    wire_dashboard(&ui, &controller);
     wire_products(&ui, &controller);
     wire_categories(&ui, &controller);
     wire_stock(&ui, &controller);
@@ -346,6 +348,7 @@ fn wire_navigation(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     let c = Rc::clone(controller);
     ui.on_navigate(move |key: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
+        show_message(&ui, "", false);
         reset_tabs(&ui);
         reset_confirmations(&ui);
         match key.as_str() {
@@ -366,6 +369,48 @@ fn wire_navigation(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
             }
         }
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
     });
 
     let weak = ui.as_weak();
@@ -409,6 +454,90 @@ fn wire_navigation(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     });
 }
 
+fn wire_dashboard(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_scope_changed(move |idx: i32| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_dash_scope_index(idx);
+            refresh_or_report(&ui, &c);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_period_changed(move |idx: i32| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_dash_period_index(idx);
+            ui.set_dash_sales_chart_period(idx);
+            ui.set_dash_rentals_chart_period(idx);
+            refresh_or_report(&ui, &c);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_sales_chart_period_changed(move |idx: i32| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_dash_sales_chart_period(idx);
+            refresh_or_report(&ui, &c);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_rentals_chart_period_changed(move |idx: i32| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_dash_rentals_chart_period(idx);
+            refresh_or_report(&ui, &c);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_refresh(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            refresh_or_report(&ui, &c);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let c = Rc::clone(controller);
+        ui.on_dash_open_alert(move |target: SharedString| {
+            let Some(ui) = weak.upgrade() else { return };
+            reset_tabs(&ui);
+            reset_confirmations(&ui);
+            match target.as_str() {
+                "late-rentals" => {
+                    ui.set_rental_status_filter(1);
+                    ui.set_page("rentals".into());
+                }
+                "active-rentals" | "returning-soon" => {
+                    ui.set_rental_status_filter(2);
+                    ui.set_page("rentals".into());
+                }
+                "out-of-stock" => {
+                    ui.set_stock_only_low(true);
+                    ui.set_page("stock".into());
+                }
+                "pending-deliveries" => {
+                    ui.set_page("deliveries".into());
+                }
+                _ => {
+                    ui.set_page("dashboard".into());
+                }
+            }
+            refresh_or_report(&ui, &c);
+        });
+    }
+}
+
 // ---------- Produtos ----------
 
 fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
@@ -428,6 +557,7 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_new_product(move || {
         if let Some(ui) = weak.upgrade() {
             clear_product_form(&ui);
+            ui.set_product_active(true);
             ui.set_product_tab(1);
             show_message(&ui, "", false);
         }
@@ -441,6 +571,13 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match outcome {
             Ok(form) => {
                 fill_product_form(&ui, &form);
+                let is_active = ui
+                    .get_products()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_product_active(is_active);
                 let stock = c.borrow_mut().product_stock(id.as_str()).unwrap_or_default();
                 ui.set_product_stock(stock.into());
                 ui.set_product_tab(1);
@@ -468,6 +605,9 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_product(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_product(id.as_str());
+        if outcome.is_ok() {
+            ui.set_product_active(!ui.get_product_active());
+        }
         report(&ui, &c, outcome);
     });
 
@@ -476,7 +616,50 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_switch_product_tab(move |tab: i32| {
         let Some(ui) = weak.upgrade() else { return };
         ui.set_product_tab(tab);
+        ui.set_category_tab(0);
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
     });
 
     let weak = ui.as_weak();
@@ -495,6 +678,7 @@ fn wire_products(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 ui.set_stock_selected_label(label.into());
                 ui.set_stock_selected_current(current as i32);
                 ui.set_movements(model(rows));
+                ui.set_stock_tab(1);
                 refresh_or_report(&ui, &c);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -509,6 +693,8 @@ fn wire_categories(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_new_category(move || {
         if let Some(ui) = weak.upgrade() {
             clear_category_form(&ui);
+            ui.set_category_active(true);
+            ui.set_category_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -520,8 +706,16 @@ fn wire_categories(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let name = c.borrow().category_name(id.as_str());
         match name {
             Some(name) => {
-                ui.set_category_id(id);
+                ui.set_category_id(id.clone());
                 ui.set_category_name(name.into());
+                let is_active = ui
+                    .get_categories()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_category_active(is_active);
+                ui.set_category_tab(1);
                 show_message(&ui, "", false);
             }
             None => show_message(&ui, "Categoria não encontrada.", true),
@@ -537,6 +731,7 @@ fn wire_categories(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let outcome = c.borrow_mut().save_category(id.as_str(), name.as_str());
         if outcome.is_ok() {
             clear_category_form(&ui);
+            ui.set_category_tab(0);
         }
         report(&ui, &c, outcome);
     });
@@ -546,6 +741,9 @@ fn wire_categories(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_category(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_category(id.as_str());
+        if outcome.is_ok() {
+            ui.set_category_active(!ui.get_category_active());
+        }
         report(&ui, &c, outcome);
     });
 }
@@ -581,6 +779,7 @@ fn wire_stock(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 ui.set_stock_selected_current(current as i32);
                 ui.set_confirm_stock_adjust(false);
                 ui.set_movements(model(rows));
+                ui.set_stock_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -619,6 +818,7 @@ fn wire_customers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_new_customer(move || {
         if let Some(ui) = weak.upgrade() {
             clear_customer_form(&ui);
+            ui.set_customer_active(true);
             ui.set_customer_tab(1);
             show_message(&ui, "", false);
         }
@@ -644,6 +844,13 @@ fn wire_customers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match outcome {
             Ok(form) => {
                 fill_customer_form(&ui, &form);
+                let is_active = ui
+                    .get_customers()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_customer_active(is_active);
                 ui.set_customer_tab(1);
                 show_message(&ui, "", false);
             }
@@ -669,6 +876,9 @@ fn wire_customers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_customer(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_customer(id.as_str());
+        if outcome.is_ok() {
+            ui.set_customer_active(!ui.get_customer_active());
+        }
         report(&ui, &c, outcome);
     });
 }
@@ -948,7 +1158,50 @@ fn wire_sales(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         ui.set_pay_amount("".into());
         ui.set_pay_account_index(0);
         ui.set_pay_notes("".into());
+        ui.set_payment_tab(1);
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
     });
 
     let weak = ui.as_weak();
@@ -963,6 +1216,7 @@ fn wire_sales(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
 
         if !existing_delivery_id.is_empty() {
             ui.set_delivery_id(existing_delivery_id);
+            ui.set_delivery_tab(1);
             refresh_or_report(&ui, &c);
         } else {
             clear_delivery_selection(&ui);
@@ -971,6 +1225,7 @@ fn wire_sales(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 .borrow_mut()
                 .delivery_order_index_for_sale(sale_id.as_str())
                 .unwrap_or(-1);
+            ui.set_delivery_tab(1);
             refresh_or_report(&ui, &c);
             ui.set_delivery_new_order_index(order_index);
             if order_index >= 0 {
@@ -988,9 +1243,18 @@ fn wire_sales(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
 
 fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_refresh_payments(move || {
+        if let Some(ui) = weak.upgrade() {
+            report(&ui, &c, Ok("Recebimentos atualizados.".to_owned()));
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.on_switch_payment_source(move |tab: i32| {
         if let Some(ui) = weak.upgrade() {
             ui.set_pay_source_tab(tab);
+            ui.set_payment_tab(0);
             clear_payment_selection(&ui);
             show_message(&ui, "", false);
         }
@@ -1006,6 +1270,7 @@ fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 ui.set_pay_source_tab(0);
                 ui.set_pay_sale_id(id);
                 set_pay_state(&ui, &view);
+                ui.set_payment_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1022,6 +1287,7 @@ fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 ui.set_pay_source_tab(1);
                 ui.set_pay_sale_id(id);
                 set_pay_state(&ui, &view);
+                ui.set_payment_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1072,6 +1338,7 @@ fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
             };
             if !still_open {
                 clear_payment_selection(&ui);
+                ui.set_payment_tab(0);
                 format!("{text} Saldo totalmente quitado!")
             } else {
                 text
@@ -1085,9 +1352,19 @@ fn wire_payments(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
 
 fn wire_rental_items(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_refresh_rental_items(move || {
+        if let Some(ui) = weak.upgrade() {
+            report(&ui, &c, Ok("Itens de locação atualizados.".to_owned()));
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.on_new_rental_item(move || {
         if let Some(ui) = weak.upgrade() {
             clear_rental_item_form(&ui);
+            ui.set_rental_item_active(true);
+            ui.set_rental_item_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -1100,6 +1377,14 @@ fn wire_rental_items(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match outcome {
             Ok(form) => {
                 fill_rental_item_form(&ui, &form);
+                let is_active = ui
+                    .get_rental_items()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_rental_item_active(is_active);
+                ui.set_rental_item_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1114,6 +1399,7 @@ fn wire_rental_items(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let outcome = c.borrow_mut().save_rental_item(form);
         if outcome.is_ok() {
             clear_rental_item_form(&ui);
+            ui.set_rental_item_tab(0);
         }
         report(&ui, &c, outcome);
     });
@@ -1123,6 +1409,9 @@ fn wire_rental_items(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_rental_item(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_rental_item(id.as_str());
+        if outcome.is_ok() {
+            ui.set_rental_item_active(!ui.get_rental_item_active());
+        }
         report(&ui, &c, outcome);
     });
 
@@ -1361,9 +1650,19 @@ fn wire_rentals(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
 
 fn wire_deliverers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_refresh_deliverers(move || {
+        if let Some(ui) = weak.upgrade() {
+            report(&ui, &c, Ok("Entregadores atualizados.".to_owned()));
+        }
+    });
+
+    let weak = ui.as_weak();
     ui.on_new_deliverer(move || {
         if let Some(ui) = weak.upgrade() {
             clear_deliverer_form(&ui);
+            ui.set_deliverer_active(true);
+            ui.set_deliverer_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -1376,6 +1675,14 @@ fn wire_deliverers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match outcome {
             Ok(form) => {
                 fill_deliverer_form(&ui, &form);
+                let is_active = ui
+                    .get_deliverers()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_deliverer_active(is_active);
+                ui.set_deliverer_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1390,6 +1697,7 @@ fn wire_deliverers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let outcome = c.borrow_mut().save_deliverer(form);
         if outcome.is_ok() {
             clear_deliverer_form(&ui);
+            ui.set_deliverer_tab(0);
         }
         report(&ui, &c, outcome);
     });
@@ -1399,6 +1707,9 @@ fn wire_deliverers(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_deliverer(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_deliverer(id.as_str());
+        if outcome.is_ok() {
+            ui.set_deliverer_active(!ui.get_deliverer_active());
+        }
         report(&ui, &c, outcome);
     });
 }
@@ -1427,6 +1738,48 @@ fn wire_deliveries(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     });
 
     let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
+    });
+
+    let weak = ui.as_weak();
     let c = Rc::clone(controller);
     ui.on_delivery_apply_new_schedule_preset(move |preset: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
@@ -1447,6 +1800,7 @@ fn wire_deliveries(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         if let Some(ui) = weak.upgrade() {
             clear_delivery_selection(&ui);
             clear_new_delivery_form(&ui);
+            ui.set_delivery_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -1460,6 +1814,7 @@ fn wire_deliveries(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
             Ok(view) => {
                 ui.set_delivery_id(id);
                 set_delivery_view(&ui, &view);
+                ui.set_delivery_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1568,7 +1923,51 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_switch_cash_tab(move |tab: i32| {
         let Some(ui) = weak.upgrade() else { return };
         ui.set_cash_tab(tab);
+        ui.set_cash_account_tab(0);
+        ui.set_cash_category_tab(0);
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
     });
 
     let weak = ui.as_weak();
@@ -1579,6 +1978,48 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         ui.set_cash_filter_from(from.as_str().into());
         ui.set_cash_filter_to(to.as_str().into());
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_escape_pressed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_message().is_empty() {
+            show_message(&ui, "", false);
+        }
+        match ui.get_page().as_str() {
+            "orders" => {
+                if ui.get_order_quick_customer_open() {
+                    ui.set_order_quick_customer_open(false);
+                } else if ui.get_order_customer_picker_open() {
+                    ui.set_order_customer_picker_open(false);
+                } else if ui.get_order_tab() != 0 {
+                    ui.set_order_tab(0);
+                }
+            }
+            "products" => {
+                if ui.get_product_tab() == 1 {
+                    ui.set_product_tab(0);
+                } else if ui.get_product_tab() == 2 && ui.get_category_tab() != 0 {
+                    ui.set_category_tab(0);
+                }
+            }
+            "stock" => ui.set_stock_tab(0),
+            "customers" => ui.set_customer_tab(0),
+            "sales" => ui.set_sale_tab(0),
+            "payments" => ui.set_payment_tab(0),
+            "rental-items" => ui.set_rental_item_tab(0),
+            "rentals" => ui.set_rental_tab(0),
+            "deliverers" => ui.set_deliverer_tab(0),
+            "deliveries" => ui.set_delivery_tab(0),
+            "cash-flow" => {
+                if ui.get_cash_tab() == 3 && ui.get_cash_account_tab() != 0 {
+                    ui.set_cash_account_tab(0);
+                } else if ui.get_cash_tab() == 4 && ui.get_cash_category_tab() != 0 {
+                    ui.set_cash_category_tab(0);
+                }
+            }
+            _ => {}
+        }
     });
 
     let weak = ui.as_weak();
@@ -1634,6 +2075,8 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_new_cash_account(move || {
         if let Some(ui) = weak.upgrade() {
             clear_cash_account_form(&ui);
+            ui.set_cash_account_active(true);
+            ui.set_cash_account_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -1645,6 +2088,14 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match c.borrow_mut().load_cash_account(id.as_str()) {
             Ok(form) => {
                 fill_cash_account_form(&ui, &form);
+                let is_active = ui
+                    .get_cash_accounts()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_cash_account_active(is_active);
+                ui.set_cash_account_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1659,6 +2110,7 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let outcome = c.borrow_mut().save_cash_account(form);
         if outcome.is_ok() {
             clear_cash_account_form(&ui);
+            ui.set_cash_account_tab(0);
         }
         report(&ui, &c, outcome);
     });
@@ -1668,6 +2120,9 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_cash_account(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_cash_account(id.as_str());
+        if outcome.is_ok() {
+            ui.set_cash_account_active(!ui.get_cash_account_active());
+        }
         report(&ui, &c, outcome);
     });
 
@@ -1675,6 +2130,8 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_new_cash_category(move || {
         if let Some(ui) = weak.upgrade() {
             clear_cash_category_form(&ui);
+            ui.set_cash_category_active(true);
+            ui.set_cash_category_tab(1);
             show_message(&ui, "", false);
         }
     });
@@ -1686,6 +2143,14 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         match c.borrow_mut().load_cash_category(id.as_str()) {
             Ok(form) => {
                 fill_cash_category_form(&ui, &form);
+                let is_active = ui
+                    .get_cash_categories()
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.status == "Ativo")
+                    .unwrap_or(true);
+                ui.set_cash_category_active(is_active);
+                ui.set_cash_category_tab(1);
                 show_message(&ui, "", false);
             }
             Err(error) => show_message(&ui, &error, true),
@@ -1700,6 +2165,7 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         let outcome = c.borrow_mut().save_cash_category(form);
         if outcome.is_ok() {
             clear_cash_category_form(&ui);
+            ui.set_cash_category_tab(0);
         }
         report(&ui, &c, outcome);
     });
@@ -1709,6 +2175,9 @@ fn wire_cash_flow(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_toggle_cash_category(move |id: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let outcome = c.borrow_mut().toggle_cash_category(id.as_str());
+        if outcome.is_ok() {
+            ui.set_cash_category_active(!ui.get_cash_category_active());
+        }
         report(&ui, &c, outcome);
     });
 }
@@ -1817,6 +2286,55 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
     match page.as_str() {
         "dashboard" => {
             ui.set_dash_cards(model(c.dashboard()?));
+            let overview = c.dashboard_overview(
+                ui.get_dash_scope_index(),
+                ui.get_dash_period_index(),
+                ui.get_dash_sales_chart_period(),
+                ui.get_dash_rentals_chart_period(),
+            )?;
+            ui.set_dash_updated_at(overview.updated_at.into());
+            ui.set_dash_period_options(model(
+                overview
+                    .period_options
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect(),
+            ));
+            ui.set_dash_sold_label(overview.sold_label.into());
+            ui.set_dash_sold_value(overview.sold_value.into());
+            ui.set_dash_sold_badge(overview.sold_badge.into());
+            ui.set_dash_received_label(overview.received_label.into());
+            ui.set_dash_received_value(overview.received_value.into());
+            ui.set_dash_received_badge(overview.received_badge.into());
+            ui.set_dash_received_badge_positive(overview.received_badge_positive);
+            ui.set_dash_receivable_value(overview.receivable_value.into());
+            ui.set_dash_receivable_subtitle(overview.receivable_subtitle.into());
+            ui.set_dash_active_rentals_value(overview.active_rentals_value.into());
+            ui.set_dash_active_rentals_subtitle(overview.active_rentals_subtitle.into());
+
+            ui.set_dash_sales_chart_title(overview.sales_chart.title.into());
+            ui.set_dash_sales_chart_line(overview.sales_chart.line_path.into());
+            ui.set_dash_sales_chart_area(overview.sales_chart.area_path.into());
+            ui.set_dash_sales_chart_y3(overview.sales_chart.y_label_3.into());
+            ui.set_dash_sales_chart_y2(overview.sales_chart.y_label_2.into());
+            ui.set_dash_sales_chart_y1(overview.sales_chart.y_label_1.into());
+            ui.set_dash_sales_chart_points(model(overview.sales_chart.points));
+
+            ui.set_dash_rentals_chart_title(overview.rentals_chart.title.into());
+            ui.set_dash_rentals_chart_line(overview.rentals_chart.line_path.into());
+            ui.set_dash_rentals_chart_area(overview.rentals_chart.area_path.into());
+            ui.set_dash_rentals_chart_y3(overview.rentals_chart.y_label_3.into());
+            ui.set_dash_rentals_chart_y2(overview.rentals_chart.y_label_2.into());
+            ui.set_dash_rentals_chart_y1(overview.rentals_chart.y_label_1.into());
+            ui.set_dash_rentals_chart_points(model(overview.rentals_chart.points));
+
+            ui.set_dash_total_alerts_count(overview.total_alerts_count);
+            ui.set_dash_total_alerts_label(overview.total_alerts_label.into());
+            ui.set_dash_alerts(model(overview.alerts));
+            ui.set_dash_critical_products_count(overview.critical_products_count.into());
+            ui.set_dash_pending_deliveries_count(overview.pending_deliveries_count.into());
+            ui.set_dash_awaiting_delivery_count(overview.awaiting_delivery_count.into());
+            ui.set_dash_awaiting_delivery_label(overview.awaiting_delivery_label.into());
         }
         "products" => {
             c.load_categories()?;
@@ -2000,17 +2518,50 @@ fn report(ui: &MainWindow, controller: &RefCell<Controller>, outcome: Result<Str
 }
 
 fn show_message(ui: &MainWindow, text: &str, is_error: bool) {
+    thread_local! {
+        static AUTO_DISMISS: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    }
+
     ui.set_message(text.into());
     ui.set_message_is_error(is_error);
+
+    AUTO_DISMISS.with(|slot| {
+        *slot.borrow_mut() = None;
+        if !is_error && !text.is_empty() {
+            let weak = ui.as_weak();
+            let expected = text.to_owned();
+            let timer = slint::Timer::default();
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_millis(4500),
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        if !ui.get_message_is_error() && ui.get_message().as_str() == expected {
+                            ui.set_message("".into());
+                        }
+                    }
+                },
+            );
+            *slot.borrow_mut() = Some(timer);
+        }
+    });
 }
 
 fn reset_tabs(ui: &MainWindow) {
     ui.set_product_tab(0);
+    ui.set_category_tab(0);
+    ui.set_stock_tab(0);
     ui.set_customer_tab(0);
     ui.set_order_tab(0);
     ui.set_sale_tab(0);
+    ui.set_payment_tab(0);
+    ui.set_rental_item_tab(0);
     ui.set_rental_tab(0);
+    ui.set_deliverer_tab(0);
+    ui.set_delivery_tab(0);
     ui.set_cash_tab(0);
+    ui.set_cash_account_tab(0);
+    ui.set_cash_category_tab(0);
 }
 
 fn reset_confirmations(ui: &MainWindow) {

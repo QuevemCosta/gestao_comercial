@@ -1,0 +1,741 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    ChartPoint, DashboardAlert, Theme, FormChoice, Card, SectionTitle,
+    KpiCard, LineAreaChart, AlertRow, OverviewTile, RefreshButton, VectorIcon
+} from "../components.slint";
+
+export component DashboardView inherits ScrollView {
+    in property <length> window-width: 1200px;
+
+    // Filtros e metadados
+    in property <string> updated-at: "";
+    in-out property <int> dash-scope-index: 0;
+    in property <[string]> dash-period-options: ["Hoje", "Últimos 7 dias", "Este mês"];
+    in-out property <int> dash-period-index: 0;
+
+    // KPIs principais
+    in property <string> sold-label: "Vendido hoje";
+    in property <string> sold-value: "R$ 0,00";
+    in property <string> sold-badge: "+0 pedidos";
+
+    in property <string> received-label: "Recebido hoje";
+    in property <string> received-value: "R$ 0,00";
+    in property <string> received-badge: "0 pagamentos";
+    in property <bool> received-badge-positive: true;
+
+    in property <string> receivable-value: "R$ 0,00";
+    in property <string> receivable-subtitle: "Nenhum título em aberto";
+
+    in property <string> active-rentals-value: "00";
+    in property <string> active-rentals-subtitle: "0 equipamentos alugados";
+
+    // Gráfico de Vendas
+    in-out property <int> sales-chart-period: 0;
+    in property <string> sales-chart-title: "Vendas hoje";
+    in property <string> sales-chart-line: "";
+    in property <string> sales-chart-area: "";
+    in property <string> sales-chart-y3: "3k";
+    in property <string> sales-chart-y2: "2k";
+    in property <string> sales-chart-y1: "1k";
+    in property <[ChartPoint]> sales-chart-points: [];
+
+    // Gráfico de Locações
+    in-out property <int> rentals-chart-period: 0;
+    in property <string> rentals-chart-title: "Locações hoje";
+    in property <string> rentals-chart-line: "";
+    in property <string> rentals-chart-area: "";
+    in property <string> rentals-chart-y3: "3";
+    in property <string> rentals-chart-y2: "2";
+    in property <string> rentals-chart-y1: "1";
+    in property <[ChartPoint]> rentals-chart-points: [];
+
+    // Pendências operacionais
+    in property <int> total-alerts-count: 0;
+    in property <string> total-alerts-label: "Tudo em dia";
+    in property <[DashboardAlert]> alerts: [];
+
+    // Visão Geral — Estoque e Logística
+    in property <string> critical-products-count: "00";
+    in property <string> pending-deliveries-count: "00";
+    in property <string> awaiting-delivery-count: "00";
+    in property <string> awaiting-delivery-label: "Entregas aguardando";
+
+    // Estado interno do menu expansível de ações rápidas
+    property <bool> more-actions-open: false;
+
+    callback navigate(string);
+    callback quick-action(string);
+    callback open-alert(string);
+    callback scope-changed(int);
+    callback period-changed(int);
+    callback sales-chart-period-changed(int);
+    callback rentals-chart-period-changed(int);
+    callback refresh-dashboard();
+
+    vertical-stretch: 1;
+
+    VerticalLayout {
+        spacing: 16px;
+        padding-bottom: 10px;
+
+        // ---------- Cabeçalho: Título + Filtros + Atualizar ----------
+        HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 0;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Painel";
+                    font-size: 24px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.updated-at != ""
+                        ? "Resumo do dia  •  Atualizado em " + root.updated-at
+                        : "Resumo do dia";
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                FormChoice {
+                    width: 145px;
+                    model: ["Ver todas", "Somente Vendas", "Somente Locações"];
+                    current-index <=> root.dash-scope-index;
+                    selected => { root.scope-changed(root.dash-scope-index); }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                FormChoice {
+                    width: 215px;
+                    model: root.dash-period-options;
+                    current-index <=> root.dash-period-index;
+                    selected => { root.period-changed(root.dash-period-index); }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                RefreshButton { clicked => { root.refresh-dashboard(); } }
+            }
+        }
+
+        // ---------- Linha 1: 4 KPIs + Card de Ações Rápidas (quebra responsiva em < 1180px) ----------
+        if root.window-width >= 1180px : HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 0;
+
+            KpiCard {
+                icon-name: "sales";
+                label: root.sold-label;
+                value: root.sold-value;
+                badge-text: root.sold-badge;
+                accent: Theme.primary;
+                accent-soft: Theme.primary-soft;
+                badge-bg: Theme.success-soft;
+                badge-color: Theme.text-success;
+                clicked => { root.navigate(root.dash-scope-index == 2 ? "rentals" : "sales"); }
+            }
+
+            KpiCard {
+                icon-name: "cash-flow";
+                label: root.received-label;
+                value: root.received-value;
+                badge-text: root.received-badge;
+                accent: Theme.success;
+                accent-soft: Theme.success-soft;
+                badge-bg: root.received-badge-positive ? Theme.success-soft : Theme.danger-soft;
+                badge-color: root.received-badge-positive ? Theme.text-success : Theme.text-danger;
+                clicked => { root.navigate("payments"); }
+            }
+
+            KpiCard {
+                icon-name: "clock";
+                label: "A receber";
+                value: root.receivable-value;
+                subtitle: root.receivable-subtitle;
+                accent: Theme.warning;
+                accent-soft: Theme.warning-soft;
+                clicked => { root.navigate("payments"); }
+            }
+
+            KpiCard {
+                icon-name: "rentals";
+                label: "Locações ativas";
+                value: root.active-rentals-value;
+                subtitle: root.active-rentals-subtitle;
+                accent: Theme.purple;
+                accent-soft: Theme.purple-soft;
+                clicked => { root.open-alert("active-rentals"); }
+            }
+
+            // Card de Ações Rápidas
+            Card {
+                width: 248px;
+                horizontal-stretch: 0;
+                border-radius: 12px;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: new-order-touch.pressed ? Theme.primary-pressed
+                            : (new-order-touch.has-hover ? Theme.primary-hover : Theme.primary);
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "+ Novo pedido";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        new-order-touch := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.quick-action("new-order"); }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: more-touch.has-hover ? Theme.surface-hover : Theme.surface;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: "Ações rápidas";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                VectorIcon {
+                                    name: root.more-actions-open ? "chevron-up" : "chevron-down";
+                                    size: 13px;
+                                    tint: Theme.text-muted;
+                                }
+                            }
+                        }
+
+                        more-touch := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.more-actions-open = !root.more-actions-open; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: new-rental-touch.has-hover ? Theme.surface-hover : Theme.surface;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "+ Nova locação";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            new-rental-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => { root.quick-action("new-rental"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: pay-touch.has-hover ? Theme.surface-hover : Theme.surface;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "Pagamento";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            pay-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => { root.quick-action("payments"); }
+                            }
+                        }
+                    }
+
+                    if root.more-actions-open : HorizontalLayout {
+                        spacing: 6px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: cash-touch.has-hover ? Theme.surface-hover : Theme.surface-header;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "+ Fluxo caixa";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            cash-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => { root.quick-action("new-cash-movement"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: cust-touch.has-hover ? Theme.surface-hover : Theme.surface-header;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "+ Novo cliente";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            cust-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => { root.quick-action("new-customer"); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.window-width < 1180px : VerticalLayout {
+            spacing: 12px;
+            vertical-stretch: 0;
+
+            HorizontalLayout {
+                spacing: 12px;
+                KpiCard {
+                    icon-name: "sales";
+                    label: root.sold-label;
+                    value: root.sold-value;
+                    badge-text: root.sold-badge;
+                    accent: Theme.primary;
+                    accent-soft: Theme.primary-soft;
+                    badge-bg: Theme.success-soft;
+                    badge-color: Theme.text-success;
+                    clicked => { root.navigate(root.dash-scope-index == 2 ? "rentals" : "sales"); }
+                }
+                KpiCard {
+                    icon-name: "cash-flow";
+                    label: root.received-label;
+                    value: root.received-value;
+                    badge-text: root.received-badge;
+                    accent: Theme.success;
+                    accent-soft: Theme.success-soft;
+                    badge-bg: root.received-badge-positive ? Theme.success-soft : Theme.danger-soft;
+                    badge-color: root.received-badge-positive ? Theme.text-success : Theme.text-danger;
+                    clicked => { root.navigate("payments"); }
+                }
+                KpiCard {
+                    icon-name: "clock";
+                    label: "A receber";
+                    value: root.receivable-value;
+                    subtitle: root.receivable-subtitle;
+                    accent: Theme.warning;
+                    accent-soft: Theme.warning-soft;
+                    clicked => { root.navigate("payments"); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                KpiCard {
+                    icon-name: "rentals";
+                    label: "Locações ativas";
+                    value: root.active-rentals-value;
+                    subtitle: root.active-rentals-subtitle;
+                    accent: Theme.purple;
+                    accent-soft: Theme.purple-soft;
+                    clicked => { root.open-alert("active-rentals"); }
+                }
+                Card {
+                    horizontal-stretch: 2;
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                border-radius: 8px;
+                                background: new-order-m-touch.pressed ? Theme.primary-pressed
+                                    : (new-order-m-touch.has-hover ? Theme.primary-hover : Theme.primary);
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "+ Novo pedido";
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: #ffffff;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                new-order-m-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.quick-action("new-order"); }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: new-rental-m-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "+ Nova locação";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                new-rental-m-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.quick-action("new-rental"); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: pay-m-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "Pagamento";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                pay-m-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.quick-action("payments"); }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: cash-m-touch.has-hover ? Theme.surface-hover : Theme.surface-header;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "+ Fluxo caixa";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cash-m-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.quick-action("new-cash-movement"); }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: cust-m-touch.has-hover ? Theme.surface-hover : Theme.surface-header;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "+ Novo cliente";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cust-m-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.quick-action("new-customer"); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- Corpo em 2 colunas: Gráficos + Visão Geral (esq.) | Alertas e Pendências (dir.) ----------
+        HorizontalLayout {
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            // Coluna esquerda (~68%)
+            VerticalLayout {
+                horizontal-stretch: 2;
+                spacing: 14px;
+
+                SectionTitle { text: "Vendas"; font-size: 15px; }
+
+                HorizontalLayout {
+                    spacing: 14px;
+
+                    LineAreaChart {
+                        title: root.sales-chart-title;
+                        accent: Theme.primary;
+                        accent-soft: #93c5fd;
+                        period-index <=> root.sales-chart-period;
+                        line-path: root.sales-chart-line;
+                        area-path: root.sales-chart-area;
+                        y-label-3: root.sales-chart-y3;
+                        y-label-2: root.sales-chart-y2;
+                        y-label-1: root.sales-chart-y1;
+                        points: root.sales-chart-points;
+                        period-changed(idx) => { root.sales-chart-period-changed(idx); }
+                    }
+
+                    LineAreaChart {
+                        title: root.rentals-chart-title;
+                        accent: Theme.purple;
+                        accent-soft: #d8b4fe;
+                        period-index <=> root.rentals-chart-period;
+                        line-path: root.rentals-chart-line;
+                        area-path: root.rentals-chart-area;
+                        y-label-3: root.rentals-chart-y3;
+                        y-label-2: root.rentals-chart-y2;
+                        y-label-1: root.rentals-chart-y1;
+                        points: root.rentals-chart-points;
+                        period-changed(idx) => { root.rentals-chart-period-changed(idx); }
+                    }
+                }
+
+                SectionTitle { text: "Visão Geral"; font-size: 15px; }
+
+                Card {
+                    border-radius: 12px;
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Estoque e Logística";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            OverviewTile {
+                                icon-name: "products";
+                                count: root.critical-products-count;
+                                label: "Produtos críticos";
+                                accent: Theme.danger;
+                                accent-soft: Theme.danger-soft;
+                                clicked => { root.open-alert("out-of-stock"); }
+                            }
+
+                            OverviewTile {
+                                icon-name: "alert";
+                                count: root.pending-deliveries-count;
+                                label: "Entregas pendentes";
+                                accent: Theme.warning;
+                                accent-soft: Theme.warning-soft;
+                                clicked => { root.open-alert("pending-deliveries"); }
+                            }
+
+                            OverviewTile {
+                                icon-name: "deliveries";
+                                count: root.awaiting-delivery-count;
+                                label: root.awaiting-delivery-label;
+                                accent: Theme.primary;
+                                accent-soft: Theme.primary-soft;
+                                clicked => { root.navigate("deliveries"); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Coluna direita (~32%): Alertas e Pendências
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 280px;
+                spacing: 14px;
+
+                SectionTitle { text: "Alertas e Pendências"; font-size: 15px; }
+
+                Card {
+                    border-radius: 12px;
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            vertical-stretch: 0;
+
+                            Text {
+                                text: "Pendências Operacionais";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+
+                            Rectangle {
+                                height: 22px;
+                                width: alerts-pill.preferred-width + 16px;
+                                border-radius: 11px;
+                                background: root.total-alerts-count > 0 ? Theme.danger-soft : Theme.success-soft;
+                                vertical-stretch: 0;
+                                horizontal-stretch: 0;
+
+                                alerts-pill := Text {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    height: parent.height;
+                                    text: root.total-alerts-label;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: root.total-alerts-count > 0 ? Theme.text-danger : Theme.text-success;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        for alert in root.alerts : AlertRow {
+                            count: alert.count;
+                            title: alert.title;
+                            subtitle: alert.subtitle;
+                            severity: alert.severity;
+                            clicked => { root.open-alert(alert.target); }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+
+        // ---------- Rodapé discreto ----------
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 6px;
+            if root.updated-at != "" : VerticalLayout {
+                alignment: center;
+                VectorIcon { name: "clock"; size: 12px; tint: Theme.text-muted; }
+            }
+            Text {
+                text: root.updated-at != "" ? "Última atualização: " + root.updated-at : "";
+                font-size: 11px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: "Gestão Comercial";
+                font-size: 11px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

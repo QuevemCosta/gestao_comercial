@@ -1,0 +1,319 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    SaleRow, ItemRow, PaymentRow, Theme, FormInput, Card, SectionTitle,
+    HelpLabel, ActionButton, LinkButton, ListRow, TableHead,
+    ConfirmDangerButton, NoticeBox, StatusBadge, RefreshButton, CountPill,
+    RowActionButton, EmptyState, SegmentedTabs
+} from "../components.slint";
+
+export component SalesView inherits VerticalLayout {
+    in-out property <int> sale-tab: 0;
+    in property <[SaleRow]> sales: [];
+    in-out property <string> sale-search: "";
+    in-out property <int> sale-status-filter: 0;
+    in property <string> sale-id: "";
+    in property <string> sale-title: "Selecione uma venda";
+    in property <string> sale-status: "";
+    in property <string> sale-totals: "";
+    in property <[ItemRow]> sale-items: [];
+    in property <[PaymentRow]> sale-payments: [];
+    in-out property <string> sale-cancel-reason: "";
+    in property <bool> sale-can-complete: false;
+    in property <bool> sale-can-cancel: false;
+    in property <bool> sale-can-pay: false;
+    in property <bool> sale-can-schedule-delivery: false;
+    in property <string> sale-existing-delivery-id: "";
+    in-out property <bool> confirm-cancel-sale: false;
+
+    callback search-sales();
+    callback select-sale(string);
+    callback complete-sale();
+    callback cancel-sale();
+    callback open-sale-payment();
+    callback open-sale-delivery();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Vendas"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Vendas confirmadas, pagamentos recebidos, entregas e cancelamentos"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        if root.sale-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.search-sales(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM =================
+    if root.sale-tab == 0 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    FormInput {
+                        horizontal-stretch: 1;
+                        placeholder-text: "Buscar por número da venda ou nome do cliente...";
+                        text <=> root.sale-search;
+                        edited => { root.search-sales(); }
+                    }
+                    ActionButton { text: "Buscar"; clicked => { root.search-sales(); } }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    SegmentedTabs {
+                        options: ["Todas", "Com saldo a receber", "Confirmadas", "Concluídas", "Canceladas"];
+                        current-index <=> root.sale-status-filter;
+                        changed => { root.search-sales(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    SectionTitle { text: "Vendas registradas"; font-size: 14px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    CountPill { text: root.sales.length == 1 ? "1 venda" : root.sales.length + " vendas"; }
+                }
+
+                TableHead {
+                    HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text { text: "Venda"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Cliente"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Situação"; width: 120px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Total"; width: 115px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { text: "Pagamento"; width: 115px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Ação"; width: 84px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.sales : ListRow {
+                            height: 44px;
+                            selected: row.id == root.sale-id;
+                            clicked => { root.select-sale(row.id); }
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: row.number; width: 130px; font-size: 13px; vertical-alignment: center; color: Theme.primary; font-weight: 700; }
+                                Text { text: row.customer; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                                VerticalLayout {
+                                    width: 120px;
+                                    alignment: center;
+                                    StatusBadge { text: row.status; }
+                                }
+                                Text { text: row.total; width: 115px; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                                VerticalLayout {
+                                    width: 115px;
+                                    alignment: center;
+                                    StatusBadge { text: row.payment; }
+                                }
+                                VerticalLayout {
+                                    width: 84px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RowActionButton { text: "Abrir"; clicked => { root.select-sale(row.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.sales.length == 0 : EmptyState {
+                            icon-name: "sales";
+                            title: "Nenhuma venda encontrada";
+                            subtitle: "As vendas aparecem aqui depois que um pedido é confirmado.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: DETALHES DA VENDA =================
+    if root.sale-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton { text: "← Voltar para listagem"; clicked => { root.sale-tab = 0; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    if root.sale-status != "" : StatusBadge { text: root.sale-status; }
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            ScrollView {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    SectionTitle { text: root.sale-title; font-size: 18px; wrap: word-wrap; }
+
+                    Rectangle {
+                        min-height: 52px;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            text: root.sale-totals;
+                        }
+                    }
+
+                    SectionTitle { text: "Itens da venda"; font-size: 14px; }
+                    TableHead {
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text { text: "Produto"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                            Text { text: "Qtd. × Unit."; width: 140px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                            Text { text: "Total"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                    for item in root.sale-items : ListRow {
+                        height: 36px;
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text { text: item.product; horizontal-stretch: 1; font-size: 13px; font-weight: 500; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: item.quantity + " × " + item.unit-price; width: 140px; font-size: 13px; vertical-alignment: center; color: Theme.text-muted; }
+                            Text { text: item.total; width: 110px; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.border; }
+                    SectionTitle { text: "Pagamentos recebidos"; font-size: 14px; }
+                    if root.sale-payments.length == 0 : Text {
+                        text: "Nenhum pagamento registrado ainda.";
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                    }
+                    for payment in root.sale-payments : ListRow {
+                        height: 34px;
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                            Text { text: payment.method; horizontal-stretch: 1; font-size: 13px; color: Theme.text; vertical-alignment: center; }
+                            Text { text: payment.amount; font-size: 13px; font-weight: 700; color: Theme.text-success; vertical-alignment: center; }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.border; }
+                    SectionTitle { text: "Próximos passos e ações"; font-size: 14px; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        if root.sale-can-pay : ActionButton {
+                            text: "Registrar pagamento";
+                            primary: true;
+                            clicked => { root.open-sale-payment(); }
+                        }
+                        if root.sale-can-schedule-delivery : ActionButton {
+                            text: "Agendar entrega";
+                            primary: true;
+                            clicked => { root.open-sale-delivery(); }
+                        }
+                        if root.sale-existing-delivery-id != "" : ActionButton {
+                            text: "Abrir entrega";
+                            clicked => { root.open-sale-delivery(); }
+                        }
+                        if root.sale-can-complete : ActionButton {
+                            text: "Marcar como concluída";
+                            clicked => { root.complete-sale(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+
+                    if !root.sale-can-complete && !root.sale-can-cancel : NoticeBox {
+                        text: "Esta venda está com situação \"" + root.sale-status + "\" e não permite conclusão ou cancelamento.";
+                    }
+
+                    if root.sale-can-cancel : VerticalLayout {
+                        spacing: 8px;
+                        HelpLabel { label: "Motivo do cancelamento"; help: "Explique por que a venda está sendo cancelada. Exemplo: cliente desistiu da compra. O estoque será estornado automaticamente."; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            FormInput {
+                                placeholder-text: "Descreva o motivo do cancelamento...";
+                                text <=> root.sale-cancel-reason;
+                                horizontal-stretch: 1;
+                            }
+                            ConfirmDangerButton {
+                                label: "Cancelar venda";
+                                prompt: "Cancelar venda e estornar estoque?";
+                                confirm-label: "Sim, cancelar";
+                                confirming <=> root.confirm-cancel-sale;
+                                confirmed => { root.cancel-sale(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

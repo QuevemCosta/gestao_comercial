@@ -1,0 +1,250 @@
+import { ScrollView, CheckBox, AboutSlint } from "std-widgets.slint";
+import {
+    UserRow, Theme, FormInput, FormChoice, BlockHeader, Card, SectionTitle,
+    FieldLabel, InfoRow, ActionButton, ListRow, NoticeBox, StatusBadge,
+    RefreshButton, EmptyState
+} from "../components.slint";
+
+export component SettingsView inherits ScrollView {
+    in property <string> settings-data-folder: "";
+    in property <string> settings-database-file: "";
+    in property <string> settings-backups-folder: "";
+    in property <string> settings-exports-folder: "";
+    in property <string> settings-schema-version: "";
+    in property <[string]> settings-backups: [];
+    in-out property <int> settings-backup-index: -1;
+    in-out property <bool> settings-restore-confirmed: false;
+
+    in property <bool> is-multiuser: false;
+    in property <bool> is-admin: true;
+    in property <[UserRow]> admin-users: [];
+    in-out property <string> new-user-username: "";
+    in-out property <string> new-user-fullname: "";
+    in-out property <string> new-user-password: "";
+    in-out property <int> new-user-role-index: 2;
+    property <bool> user-form-open: false;
+
+    callback create-backup();
+    callback prepare-restore();
+    callback refresh-users();
+    callback create-user();
+    callback toggle-user(string, bool, int);
+
+    vertical-stretch: 1;
+
+    VerticalLayout {
+        spacing: 14px;
+        padding-bottom: 12px;
+
+        // ---------- Cabeçalho ----------
+        HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 0;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text { text: "Configurações"; font-size: 24px; font-weight: 700; color: Theme.text; }
+                Text { text: "Armazenamento, backup, restauração segura e gestão de usuários"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                ActionButton { text: "Criar backup agora"; primary: true; clicked => { root.create-backup(); } }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                BlockHeader {
+                    icon: "1";
+                    title: "Armazenamento";
+                    subtitle: "Caminhos ativos e versão do banco de dados SQLite.";
+                }
+                InfoRow { label: "Pasta de dados"; value: root.settings-data-folder; }
+                InfoRow { label: "Banco de dados"; value: root.settings-database-file; }
+                InfoRow { label: "Pasta de backups"; value: root.settings-backups-folder; }
+                InfoRow { label: "Pasta de exportações"; value: root.settings-exports-folder; }
+                InfoRow { label: "Versão do esquema"; value: root.settings-schema-version; }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                BlockHeader {
+                    icon: "2";
+                    title: "Backup e continuidade";
+                    subtitle: "Cria uma cópia completa e verificada do banco. Mantenha cópias externas.";
+                }
+                HorizontalLayout {
+                    ActionButton { text: "Criar backup agora"; primary: true; clicked => { root.create-backup(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                BlockHeader {
+                    icon: "3";
+                    title: "Restauração segura";
+                    subtitle: "Prepara um backup validado para ser aplicado na próxima inicialização.";
+                }
+                NoticeBox {
+                    warning: true;
+                    text: "A restauração substitui os dados atuais. O banco atual é guardado antes e só é trocado depois que o sistema for reiniciado.";
+                }
+                VerticalLayout {
+                    spacing: 5px;
+                    FieldLabel { text: "Backup a restaurar"; }
+                    FormChoice {
+                        model: root.settings-backups;
+                        current-index <=> root.settings-backup-index;
+                    }
+                }
+                CheckBox {
+                    text: "Entendo que os dados atuais serão substituídos";
+                    checked <=> root.settings-restore-confirmed;
+                }
+                HorizontalLayout {
+                    ActionButton {
+                        text: "Preparar restauração";
+                        danger: true;
+                        enabled: root.settings-restore-confirmed && root.settings-backup-index >= 0;
+                        clicked => { root.prepare-restore(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+
+        if root.is-multiuser && root.is-admin : Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    BlockHeader {
+                        horizontal-stretch: 1;
+                        icon: "4";
+                        title: "Usuários (Multi-Usuário)";
+                        subtitle: "Cadastre operadores, gerentes e administradores do servidor.";
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ActionButton {
+                            text: root.user-form-open ? "← Voltar para lista" : "+ Novo Usuário";
+                            primary: !root.user-form-open;
+                            clicked => { root.user-form-open = !root.user-form-open; }
+                        }
+                    }
+                    if !root.user-form-open : VerticalLayout {
+                        alignment: center;
+                        RefreshButton { clicked => { root.refresh-users(); } }
+                    }
+                }
+                if root.user-form-open : VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Usuário *"; }
+                            FormInput { text <=> root.new-user-username; placeholder-text: "ex.: caixa1"; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 2;
+                            spacing: 4px;
+                            FieldLabel { text: "Nome completo *"; }
+                            FormInput { text <=> root.new-user-fullname; placeholder-text: "Nome do colaborador"; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Senha inicial *"; }
+                            FormInput { input-type: InputType.password; text <=> root.new-user-password; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Perfil *"; }
+                            FormChoice {
+                                model: ["Administrador", "Gerente", "Operador"];
+                                current-index <=> root.new-user-role-index;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ActionButton { text: "Cancelar"; clicked => { root.user-form-open = false; } }
+                        Rectangle { horizontal-stretch: 1; }
+                        ActionButton {
+                            text: "Criar usuário";
+                            primary: true;
+                            clicked => {
+                                root.create-user();
+                                root.user-form-open = false;
+                            }
+                        }
+                    }
+                }
+                if !root.user-form-open : VerticalLayout {
+                    spacing: 2px;
+                    for u in root.admin-users : ListRow {
+                        height: 46px;
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            spacing: 12px;
+                            Text { text: u.username; font-size: 13px; font-weight: 700; color: Theme.primary; width: 120px; vertical-alignment: center; }
+                            Text { text: u.full-name; font-size: 13px; font-weight: 500; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: u.role; font-size: 12px; color: Theme.text-muted; width: 110px; vertical-alignment: center; }
+                            VerticalLayout {
+                                alignment: center;
+                                StatusBadge { text: u.status; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: u.active ? "Desativar" : "Ativar";
+                                    clicked => { root.toggle-user(u.id, !u.active, u.version); }
+                                }
+                            }
+                        }
+                    }
+                    if root.admin-users.length == 0 : EmptyState {
+                        icon-name: "customers";
+                        title: "Nenhum usuário listado";
+                        subtitle: "Clique em \"Atualizar\" ou cadastre um novo usuário.";
+                    }
+                }
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                BlockHeader {
+                    icon: "i";
+                    title: "Sobre o sistema";
+                    subtitle: "Informações de licença e componentes gráficos.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    AboutSlint { }
+                }
+            }
+        }
+    }
+}

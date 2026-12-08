@@ -1,8 +1,23 @@
-import { LineEdit, ComboBox, TextEdit } from "std-widgets.slint";
+import { LineEdit, ComboBox, TextEdit, ScrollView } from "std-widgets.slint";
 
 export struct DashCard {
     label: string,
     value: string,
+}
+
+export struct ChartPoint {
+    x-pct: float,
+    y-pct: float,
+    label: string,
+    value-label: string,
+}
+
+export struct DashboardAlert {
+    count: string,
+    title: string,
+    subtitle: string,
+    severity: string, // "danger", "warning", "caution"
+    target: string,   // "late-rentals", "pending-deliveries", "out-of-stock", "returning-soon"
 }
 
 export struct ProductRow {
@@ -194,10 +209,13 @@ export struct UserRow {
 
 // ---------- Tema ----------
 export global Theme {
-    out property <color> sidebar: #1c2536;
-    out property <color> sidebar-hover: #263146;
-    out property <color> sidebar-text: #c9d2e0;
-    out property <color> sidebar-muted: #7f8a9e;
+    out property <color> sidebar: #111827;
+    out property <color> sidebar-hover: #1e293b;
+    out property <color> sidebar-active: #1f2b40;
+    out property <color> sidebar-border: #243047;
+    out property <color> sidebar-accent: #f97316;
+    out property <color> sidebar-text: #cbd5e1;
+    out property <color> sidebar-muted: #64748b;
 
     out property <color> background: #f3f5fa;
     out property <color> surface: #ffffff;
@@ -227,6 +245,10 @@ export global Theme {
 
     out property <color> warning: #e0a526;
     out property <color> warning-soft: #fdf3dc;
+
+    out property <color> purple: #7c3aed;
+    out property <color> purple-soft: #f3e8ff;
+    out property <color> text-purple: #6d28d9;
 
     out property <color> disabled: #e6e9ef;
     out property <color> tooltip-bg: #1c2433;
@@ -426,9 +448,217 @@ export component SegmentedToggle inherits Rectangle {
 
 export component Card inherits Rectangle {
     background: Theme.surface;
-    border-radius: 10px;
+    border-radius: 12px;
     border-width: 1px;
     border-color: Theme.border;
+}
+
+// Ícone vetorial 24x24 independente de fonte do sistema operacional (sem glifos quebrados no Windows).
+export component VectorIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint: Theme.text;
+    in property <length> size: 16px;
+    in property <length> stroke-width: 1.8px;
+
+    width: root.size;
+    height: root.size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tint;
+        stroke-width: root.stroke-width;
+        fill: transparent;
+        commands:
+            root.name == "dashboard" ? "M 3 3 H 10 V 10 H 3 Z M 14 3 H 21 V 10 H 14 Z M 3 14 H 10 V 21 H 3 Z M 14 14 H 21 V 21 H 14 Z"
+            : root.name == "orders" ? "M 9 5 H 7 C 5.9 5 5 5.9 5 7 V 19 C 5 20.1 5.9 21 7 21 H 17 C 18.1 21 19 20.1 19 19 V 7 C 19 5.9 18.1 5 17 5 H 15 M 9 3 H 15 V 7 H 9 Z M 9 12 H 15 M 9 16 H 13"
+            : root.name == "sales" ? "M 3 4 H 5.5 L 8 15 H 18.5 L 21 7 H 6.5 M 9 19 A 1 1 0 1 0 9.01 19 M 17 19 A 1 1 0 1 0 17.01 19"
+            : root.name == "rentals" ? "M 4 6 H 20 V 20 H 4 Z M 8 3 V 7 M 16 3 V 7 M 4 11 H 20 M 8 15 H 10 M 14 15 H 16"
+            : root.name == "customers" ? "M 16 21 V 19 C 16 16.8 14.2 15 12 15 H 6 C 3.8 15 2 16.8 2 19 V 21 M 9 11 A 4 4 0 1 0 9 3 A 4 4 0 1 0 9 11 M 22 21 V 19 C 22 17.1 20.7 15.6 19 15.1 M 16 3.2 C 17.7 3.7 19 5.2 19 7 C 19 8.8 17.7 10.3 16 10.8"
+            : root.name == "cash-flow" ? "M 3 7 H 21 V 17 H 3 Z M 12 14 A 2 2 0 1 0 12 10 A 2 2 0 1 0 12 14 M 6 10 H 6.5 M 17.5 14 H 18"
+            : root.name == "payments" ? "M 3 6 H 21 V 18 H 3 Z M 3 10 H 21 M 7 14 H 11"
+            : root.name == "products" ? "M 12 3 L 20 7.5 V 16.5 L 12 21 L 4 16.5 V 7.5 Z M 12 12 L 20 7.5 M 12 12 L 4 7.5 M 12 12 V 21"
+            : root.name == "stock" ? "M 12 3 L 21 8 L 12 13 L 3 8 Z M 3 12.5 L 12 17.5 L 21 12.5 M 3 17 L 12 22 L 21 17"
+            : root.name == "rental-items" ? "M 4 8 H 20 V 19 H 4 Z M 3 4 H 21 V 8 H 3 Z M 10 12 H 14"
+            : root.name == "deliveries" ? "M 2 6 H 14 V 16 H 2 Z M 14 9 H 18.5 L 21 12 V 16 H 14 Z M 6.5 18 A 2 2 0 1 0 6.5 14 A 2 2 0 1 0 6.5 18 M 17.5 18 A 2 2 0 1 0 17.5 14 A 2 2 0 1 0 17.5 18"
+            : root.name == "deliverers" ? "M 15 21 V 19 C 15 16.8 13.2 15 11 15 H 5 C 2.8 15 1 16.8 1 19 V 21 M 8 11 A 4 4 0 1 0 8 3 A 4 4 0 1 0 8 11 M 17 11 L 19 13 L 23 9"
+            : root.name == "reports" ? "M 4 20 H 20 M 6 16 V 11 M 12 16 V 6 M 18 16 V 9"
+            : root.name == "settings" ? "M 12 15 A 3 3 0 1 0 12 9 A 3 3 0 1 0 12 15 M 12 3 V 5 M 12 19 V 21 M 4.9 4.9 L 6.3 6.3 M 17.7 17.7 L 19.1 19.1 M 3 12 H 5 M 19 12 H 21 M 4.9 19.1 L 6.3 17.7 M 17.7 6.3 L 19.1 4.9"
+            : root.name == "refresh" ? "M 20 12 A 8 8 0 1 1 17.6 6.3 M 20 4 V 9 H 15"
+            : root.name == "clock" ? "M 12 21 A 9 9 0 1 0 12 3 A 9 9 0 1 0 12 21 M 12 7 V 12 L 15 14"
+            : root.name == "alert" ? "M 12 21 A 9 9 0 1 0 12 3 A 9 9 0 1 0 12 21 M 12 8 V 13 M 12 16.5 V 17"
+            : root.name == "check" ? "M 20 6 L 9 17 L 4 12"
+            : root.name == "arrow-up" ? "M 12 19 V 5 M 6 11 L 12 5 L 18 11"
+            : root.name == "arrow-down" ? "M 12 5 V 19 M 6 13 L 12 19 L 18 13"
+            : root.name == "arrow-right" ? "M 5 12 H 19 M 13 6 L 19 12 L 13 18"
+            : root.name == "arrow-left" ? "M 19 12 H 5 M 11 6 L 5 12 L 11 18"
+            : root.name == "chevron-right" ? "M 9 6 L 15 12 L 9 18"
+            : root.name == "chevron-down" ? "M 6 9 L 12 15 L 18 9"
+            : root.name == "chevron-up" ? "M 6 15 L 12 9 L 18 15"
+            : root.name == "close" ? "M 18 6 L 6 18 M 6 6 L 18 18"
+            : root.name == "alert-triangle" ? "M 10.3 3.9 L 1.8 18 C 1.1 19.3 2 21 3.5 21 H 20.5 C 22 21 22.9 19.3 22.2 18 L 13.7 3.9 C 12.9 2.6 11.1 2.6 10.3 3.9 Z M 12 9 V 13 M 12 17 H 12.01"
+            : root.name == "search" ? "M 11 19 A 8 8 0 1 0 11 3 A 8 8 0 1 0 11 19 M 21 21 L 16.7 16.7"
+            : root.name == "info" ? "M 12 21 A 9 9 0 1 0 12 3 A 9 9 0 1 0 12 21 M 12 16 V 12 M 12 8 H 12.01"
+            : root.name == "trend" ? "M 3 17 L 9 11 L 13 15 L 21 7 M 16 7 H 21 V 12"
+            : "M 12 14 A 2 2 0 1 0 12 10 A 2 2 0 1 0 12 14";
+    }
+}
+
+// Seletor segmentado reutilizável em pílulas (ex.: filtros de status e abas).
+export component SegmentedTabs inherits Rectangle {
+    in property <[string]> options: [];
+    in-out property <int> current-index: 0;
+    callback changed(int);
+
+    height: 36px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.surface-header;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+
+        for opt[idx] in root.options : Rectangle {
+            height: 28px;
+            width: lbl.preferred-width + 20px;
+            border-radius: 6px;
+            background: root.current-index == idx ? Theme.primary
+                : (tab-touch.has-hover ? Theme.surface : transparent);
+
+            lbl := Text {
+                width: parent.width;
+                height: parent.height;
+                text: opt;
+                font-size: 12px;
+                font-weight: root.current-index == idx ? 700 : 600;
+                color: root.current-index == idx ? #ffffff : Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            tab-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                mouse-cursor: pointer;
+                clicked => {
+                    if root.current-index != idx {
+                        root.current-index = idx;
+                        root.changed(idx);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Estado vazio padronizado para listagens sem resultados.
+export component EmptyState inherits VerticalLayout {
+    in property <string> icon-name: "search";
+    in property <string> title: "Nenhum registro encontrado";
+    in property <string> subtitle: "";
+
+    padding-top: 28px;
+    padding-bottom: 28px;
+    spacing: 8px;
+    alignment: center;
+
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.surface-header;
+
+            VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.icon-name;
+                size: 20px;
+                tint: Theme.text-muted;
+            }
+        }
+    }
+
+    Text {
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if root.subtitle != "" : Text {
+        text: root.subtitle;
+        font-size: 12px;
+        color: Theme.text-muted;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// Botão quadrado compacto de atualização (reutilizado no cabeçalho das telas).
+export component RefreshButton inherits Rectangle {
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.primary : Theme.border;
+    background: touch.has-hover ? Theme.surface-hover : Theme.surface;
+
+    VectorIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: "refresh";
+        size: 16px;
+        tint: touch.has-hover ? Theme.primary : Theme.text;
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Contador compacto em pílula para cabeçalhos de tabela.
+export component CountPill inherits Rectangle {
+    in property <string> text;
+
+    height: 22px;
+    width: lbl.preferred-width + 16px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 11px;
+    background: Theme.surface-header;
+
+    lbl := Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.text;
+        font-size: 11px;
+        font-weight: 600;
+        color: Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component PageHeader inherits VerticalLayout {
@@ -617,28 +847,94 @@ export component LinkButton inherits Rectangle {
 }
 
 export component NavItem inherits Rectangle {
+    in property <string> icon: "dashboard";
     in property <string> label;
     in property <bool> active: false;
     callback clicked();
 
     height: 36px;
     border-radius: 8px;
-    background: root.active ? Theme.primary : (touch.has-hover ? Theme.sidebar-hover : transparent);
+    border-width: root.active ? 1px : 0px;
+    border-color: #2e3d59;
+    background: root.active ? Theme.sidebar-active : (touch.has-hover ? Theme.sidebar-hover : transparent);
 
-    Text {
-        x: 14px;
-        width: parent.width - 28px;
-        height: parent.height;
-        text: root.label;
-        vertical-alignment: center;
-        font-size: 14px;
-        font-weight: root.active ? 600 : 400;
-        color: root.active ? #ffffff : Theme.sidebar-text;
+    if root.active : Rectangle {
+        x: 0px;
+        y: 8px;
+        width: 3px;
+        height: parent.height - 16px;
+        border-radius: 2px;
+        background: Theme.sidebar-accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            width: 18px;
+            VectorIcon {
+                name: root.icon;
+                size: 16px;
+                tint: root.active ? Theme.sidebar-accent : (touch.has-hover ? Theme.sidebar-text : Theme.sidebar-muted);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? #ffffff : (touch.has-hover ? #ffffff : Theme.sidebar-text);
+        }
     }
 
     touch := TouchArea {
         width: parent.width;
         height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Botão compacto de ação em linha de listagem (ex.: "Editar", "Abrir", "Movimentar", "Receber").
+export component RowActionButton inherits Rectangle {
+    in property <string> text: "Editar";
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 28px;
+    width: max(68px, lbl.preferred-width + 20px);
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: !root.enabled ? Theme.border : (touch.has-hover ? Theme.primary : Theme.border);
+    background: !root.enabled ? Theme.disabled
+        : (touch.has-hover ? Theme.primary-soft : Theme.surface);
+
+    lbl := Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: !root.enabled ? Theme.text-disabled
+            : (touch.has-hover ? Theme.primary : Theme.text);
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -651,13 +947,14 @@ export component ListRow inherits Rectangle {
     border-radius: 6px;
     background: root.selected ? Theme.primary-soft : (touch.has-hover ? Theme.row-hover : Theme.surface);
 
-    @children
-
     touch := TouchArea {
         width: parent.width;
         height: parent.height;
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    @children
 }
 
 export component TableHead inherits Rectangle {
@@ -898,6 +1195,779 @@ export component ChipButton inherits Rectangle {
     touch := TouchArea {
         width: parent.width;
         height: parent.height;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+// ---------- Componentes estruturais compartilhados (shell) ----------
+
+// Banner persistente exibido quando o servidor multi-usuário perde conexão.
+export component OfflineBanner inherits Rectangle {
+    in property <string> message;
+
+    min-height: 48px;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    border-width: 2px;
+    border-color: Theme.danger;
+    background: Theme.danger-soft;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            VectorIcon {
+                name: "alert-triangle";
+                size: 18px;
+                tint: Theme.text-danger;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: "Servidor offline";
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.text-danger;
+            }
+            Text {
+                text: root.message;
+                wrap: word-wrap;
+                font-size: 13px;
+                font-weight: 500;
+                color: Theme.text-danger;
+            }
+        }
+    }
+}
+
+// Banner de feedback (sucesso ou erro) exibido no topo da área de conteúdo, com botão para fechar.
+export component MessageBanner inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-error: false;
+    callback dismissed();
+
+    min-height: 44px;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.is-error ? Theme.danger : Theme.success;
+    background: root.is-error ? Theme.danger-soft : Theme.success-soft;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.is-error ? Theme.text-danger : Theme.text-success;
+        }
+
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            vertical-stretch: 0;
+            border-radius: 6px;
+            background: close-msg-touch.has-hover ? Theme.surface : transparent;
+
+            VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "close";
+                size: 15px;
+                tint: root.is-error ? Theme.text-danger : Theme.text-success;
+            }
+
+            close-msg-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}
+
+// Navegação lateral principal da aplicação.
+export component Sidebar inherits Rectangle {
+    in property <string> active-page: "dashboard";
+    in property <bool> is-multiuser: false;
+    in property <bool> server-offline: false;
+    in property <string> current-user-label: "";
+    in property <string> current-user-role: "";
+    in property <string> sync-status: "";
+    in property <string> app-version: "1.0.0";
+
+    callback navigate(string);
+
+    width: 224px;
+    background: Theme.sidebar;
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Cabeçalho de marca fixo no topo
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 18px;
+            padding-bottom: 14px;
+            spacing: 8px;
+            vertical-stretch: 0;
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+
+                Text {
+                    text: "Gestão";
+                    font-size: 18px;
+                    font-weight: 800;
+                    color: #ffffff;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Comercial";
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Theme.sidebar-accent;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                width: 44px;
+                height: 3px;
+                border-radius: 2px;
+                background: Theme.sidebar-accent;
+            }
+
+            if root.is-multiuser : Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.server-offline ? Theme.danger : Theme.sidebar-border;
+                background: Theme.sidebar-hover;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 2px;
+                    Text { text: root.current-user-label; font-size: 12px; font-weight: 600; color: #ffffff; overflow: elide; }
+                    Text { text: root.current-user-role; font-size: 11px; color: Theme.sidebar-text; }
+                    if root.sync-status != "" : Text {
+                        text: root.sync-status;
+                        font-size: 10px;
+                        font-weight: root.server-offline ? 700 : 400;
+                        color: root.server-offline ? #fca5a5 : Theme.sidebar-muted;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.sidebar-border; vertical-stretch: 0; }
+
+        // Menu rolável
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 2px;
+
+                GroupLabel { text: "PRINCIPAL"; }
+                NavItem { icon: "dashboard"; label: "Painel"; active: root.active-page == "dashboard"; clicked => { root.navigate("dashboard"); } }
+                NavItem { icon: "orders"; label: "Pedidos"; active: root.active-page == "orders"; clicked => { root.navigate("orders"); } }
+                NavItem { icon: "sales"; label: "Vendas"; active: root.active-page == "sales"; clicked => { root.navigate("sales"); } }
+                NavItem { icon: "rentals"; label: "Locações"; active: root.active-page == "rentals"; clicked => { root.navigate("rentals"); } }
+                NavItem { icon: "customers"; label: "Clientes"; active: root.active-page == "customers"; clicked => { root.navigate("customers"); } }
+                Rectangle { height: 10px; }
+
+                GroupLabel { text: "FINANCEIRO"; }
+                NavItem { icon: "cash-flow"; label: "Fluxo de Caixa"; active: root.active-page == "cash-flow"; clicked => { root.navigate("cash-flow"); } }
+                NavItem { icon: "payments"; label: "Recebimentos"; active: root.active-page == "payments"; clicked => { root.navigate("payments"); } }
+                Rectangle { height: 10px; }
+
+                GroupLabel { text: "ESTOQUE"; }
+                NavItem { icon: "products"; label: "Produtos"; active: root.active-page == "products"; clicked => { root.navigate("products"); } }
+                NavItem { icon: "stock"; label: "Estoque"; active: root.active-page == "stock"; clicked => { root.navigate("stock"); } }
+                NavItem { icon: "rental-items"; label: "Itens de Locação"; active: root.active-page == "rental-items"; clicked => { root.navigate("rental-items"); } }
+                Rectangle { height: 10px; }
+
+                GroupLabel { text: "OPERAÇÕES"; }
+                NavItem { icon: "deliveries"; label: "Entregas"; active: root.active-page == "deliveries"; clicked => { root.navigate("deliveries"); } }
+                NavItem { icon: "deliverers"; label: "Entregadores"; active: root.active-page == "deliverers"; clicked => { root.navigate("deliverers"); } }
+                Rectangle { height: 10px; }
+
+                GroupLabel { text: "SISTEMA"; }
+                NavItem { icon: "reports"; label: "Relatórios"; active: root.active-page == "reports"; clicked => { root.navigate("reports"); } }
+                NavItem { icon: "settings"; label: "Configurações"; active: root.active-page == "settings"; clicked => { root.navigate("settings"); } }
+            }
+        }
+
+        // Rodapé fixo de status do sistema
+        Rectangle { height: 1px; background: Theme.sidebar-border; vertical-stretch: 0; }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            vertical-stretch: 0;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: (root.is-multiuser && root.server-offline) ? Theme.danger : #22c55e;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+
+                Text {
+                    text: (root.is-multiuser && root.server-offline)
+                        ? "Servidor Offline"
+                        : "Sistema Online";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: (root.is-multiuser && root.server-offline) ? #fca5a5 : Theme.sidebar-text;
+                }
+                Text {
+                    text: "v" + root.app-version;
+                    font-size: 10px;
+                    color: Theme.sidebar-muted;
+                }
+            }
+        }
+    }
+}
+
+
+// ---------- Componentes do Painel (Dashboard) ----------
+
+// Cartão de indicador principal (KPI) com ícone temático, seta de navegação e pílula/subtítulo.
+export component KpiCard inherits Card {
+    in property <string> icon: "";
+    in property <string> icon-name: "";
+    in property <string> label;
+    in property <string> value;
+    in property <string> subtitle: "";
+    in property <string> badge-text: "";
+    in property <color> accent: Theme.primary;
+    in property <color> accent-soft: Theme.primary-soft;
+    in property <color> badge-bg: Theme.success-soft;
+    in property <color> badge-color: Theme.text-success;
+    callback clicked();
+
+    min-height: 126px;
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    background: touch.has-hover ? Theme.surface-hover : Theme.surface;
+    border-color: touch.has-hover ? root.accent : Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            vertical-stretch: 0;
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                background: root.accent-soft;
+                vertical-stretch: 0;
+
+                if root.icon-name != "" : VectorIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: root.icon-name;
+                    size: 15px;
+                    tint: root.accent;
+                }
+
+                if root.icon-name == "" : Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.icon;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: root.accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.label;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                VectorIcon {
+                    name: "arrow-right";
+                    size: 14px;
+                    tint: touch.has-hover ? root.accent : Theme.text-muted;
+                }
+            }
+        }
+
+        Text {
+            text: root.value;
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            if root.badge-text != "" : Rectangle {
+                height: 22px;
+                width: badge-lbl.preferred-width + 16px;
+                border-radius: 11px;
+                background: root.badge-bg;
+                vertical-stretch: 0;
+                horizontal-stretch: 0;
+
+                badge-lbl := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: root.badge-text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: root.badge-color;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if root.badge-text == "" && root.subtitle != "" : Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Gráfico vetorial de linha e área com gradiente, seletor de período (Hoje / Semana / Mês) e tooltip nos pontos.
+export component LineAreaChart inherits Card {
+    in property <string> title;
+    in property <color> accent: Theme.primary;
+    in property <color> accent-soft: Theme.primary-soft;
+    in-out property <int> period-index: 0;
+    in property <string> line-path: "";
+    in property <string> area-path: "";
+    in property <string> y-label-3: "3";
+    in property <string> y-label-2: "2";
+    in property <string> y-label-1: "1";
+    in property <[ChartPoint]> points: [];
+    in property <string> empty-text: "Sem registros neste período.";
+    callback period-changed(int);
+
+    border-radius: 12px;
+    horizontal-stretch: 1;
+    min-height: 248px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        // Cabeçalho do gráfico: título + seletor Hoje / Semana / Mês
+        HorizontalLayout {
+            spacing: 8px;
+            vertical-stretch: 0;
+
+            Text {
+                text: root.title;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 28px;
+                border-radius: 7px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.surface-header;
+                vertical-stretch: 0;
+                horizontal-stretch: 0;
+
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 2px;
+
+                    for tab[idx] in ["Hoje", "Semana", "Mês"] : Rectangle {
+                        height: 22px;
+                        width: tab-lbl.preferred-width + 16px;
+                        border-radius: 5px;
+                        background: root.period-index == idx ? Theme.primary
+                            : (tab-touch.has-hover ? Theme.surface : transparent);
+
+                        tab-lbl := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: tab;
+                            font-size: 11px;
+                            font-weight: root.period-index == idx ? 700 : 500;
+                            color: root.period-index == idx ? #ffffff : Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        tab-touch := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.period-index != idx {
+                                    root.period-index = idx;
+                                    root.period-changed(idx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Área do gráfico: eixo Y + área de plotagem
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            // Eixo Y
+            VerticalLayout {
+                width: 38px;
+                horizontal-stretch: 0;
+                alignment: space-between;
+                padding-bottom: 22px;
+
+                Text { text: root.y-label-3; font-size: 10px; color: Theme.text-muted; horizontal-alignment: right; }
+                Text { text: root.y-label-2; font-size: 10px; color: Theme.text-muted; horizontal-alignment: right; }
+                Text { text: root.y-label-1; font-size: 10px; color: Theme.text-muted; horizontal-alignment: right; }
+                Text { text: "0"; font-size: 10px; color: Theme.text-muted; horizontal-alignment: right; }
+            }
+
+            // Plotagem + Eixo X
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 140px;
+
+                    // Linhas de grade horizontais
+                    Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.border; opacity: 0.6; }
+                    Rectangle { x: 0px; y: parent.height * 0.333; width: parent.width; height: 1px; background: Theme.border; opacity: 0.6; }
+                    Rectangle { x: 0px; y: parent.height * 0.666; width: parent.width; height: 1px; background: Theme.border; opacity: 0.6; }
+                    Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+
+                    // Área preenchida com gradiente
+                    if root.area-path != "" : Path {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 100;
+                        viewbox-height: 100;
+                        commands: root.area-path;
+                        fill: @linear-gradient(180deg, root.accent-soft 0%, transparent 100%);
+                        stroke: transparent;
+                    }
+
+                    // Linha principal
+                    if root.line-path != "" : Path {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 100;
+                        viewbox-height: 100;
+                        commands: root.line-path;
+                        stroke: root.accent;
+                        stroke-width: 2.2px;
+                        fill: transparent;
+                    }
+
+                    // Pontos interativos com dica ao passar o mouse
+                    for pt in root.points : Rectangle {
+                        x: pt.x-pct * parent.width - 4px;
+                        y: pt.y-pct * parent.height - 4px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.accent;
+                        border-width: 1.5px;
+                        border-color: Theme.surface;
+
+                        pt-touch := TouchArea {
+                            x: -6px;
+                            y: -6px;
+                            width: 20px;
+                            height: 20px;
+                            mouse-cursor: pointer;
+                        }
+
+                        if pt-touch.has-hover : Rectangle {
+                            x: pt.x-pct > 0.7 ? -110px : 10px;
+                            y: pt.y-pct < 0.25 ? 10px : -30px;
+                            width: tip.preferred-width + 16px;
+                            height: 24px;
+                            z: 20;
+                            border-radius: 5px;
+                            background: Theme.tooltip-bg;
+
+                            tip := Text {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: pt.label + ": " + pt.value-label;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: #ffffff;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    if root.points.length == 0 : Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.empty-text;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Rótulos do eixo X
+                HorizontalLayout {
+                    height: 16px;
+                    vertical-stretch: 0;
+                    alignment: space-between;
+
+                    for pt in root.points : Text {
+                        text: pt.label;
+                        font-size: 10px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Item clicável da lista de Pendências Operacionais.
+export component AlertRow inherits Rectangle {
+    in property <string> count;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> severity: "danger"; // "danger", "warning", "caution"
+    callback clicked();
+
+    property <color> dot-color: root.severity == "danger" ? Theme.danger
+        : root.severity == "warning" ? #ea580c
+        : Theme.warning;
+
+    property <color> count-color: root.severity == "danger" ? Theme.text-danger
+        : root.severity == "warning" ? #c2410c
+        : Theme.text-warning;
+
+    min-height: 60px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: touch.has-hover ? root.dot-color : Theme.border;
+    background: touch.has-hover ? Theme.surface-hover : Theme.surface;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 9px;
+                height: 9px;
+                border-radius: 5px;
+                background: root.dot-color;
+            }
+        }
+
+        Text {
+            text: root.count;
+            font-size: 16px;
+            font-weight: 700;
+            color: root.count-color;
+            vertical-alignment: center;
+            min-width: 24px;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                font-size: 13px;
+                font-weight: 700;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                font-size: 11px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            VectorIcon {
+                name: "chevron-right";
+                size: 16px;
+                tint: touch.has-hover ? Theme.text : Theme.text-muted;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Bloco compacto de resumo de Estoque e Logística na seção Visão Geral.
+export component OverviewTile inherits Rectangle {
+    in property <string> icon: "";
+    in property <string> icon-name: "";
+    in property <string> count;
+    in property <string> label;
+    in property <color> accent: Theme.primary;
+    in property <color> accent-soft: Theme.primary-soft;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: 60px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 9px;
+            background: root.accent-soft;
+            vertical-stretch: 0;
+
+            if root.icon-name != "" : VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.icon-name;
+                size: 18px;
+                tint: root.accent;
+            }
+
+            if root.icon-name == "" : Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.icon;
+                font-size: 16px;
+                font-weight: 700;
+                color: root.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.count;
+                font-size: 18px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: root.label;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }

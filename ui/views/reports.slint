@@ -1,0 +1,157 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    ReportRow, Theme, FormInput, FormChoice, Card, SectionTitle,
+    HelpLabel, ActionButton, ListRow, TableHead, ChipButton, CountPill,
+    EmptyState
+} from "../components.slint";
+
+export component ReportsView inherits VerticalLayout {
+    in property <[string]> report-kind-options: [];
+    in-out property <int> report-kind-index: 0;
+    in-out property <string> report-from: "";
+    in-out property <string> report-to: "";
+    in property <string> report-title: "";
+    in property <string> report-summary: "";
+    in property <[ReportRow]> report-header: [];
+    in property <[ReportRow]> report-rows: [];
+
+    callback generate-report();
+    callback report-apply-period-preset(string);
+    callback export-report();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Relatórios"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Consultas gerenciais por período ou situação atual com exportação em CSV"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ActionButton { text: "Gerar relatório"; primary: true; clicked => { root.generate-report(); } }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ActionButton { text: "Exportar CSV"; clicked => { root.export-report(); } }
+        }
+    }
+
+    Card {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 3;
+                    spacing: 5px;
+                    HelpLabel { label: "Tipo de relatório"; help: "Escolha o que deseja analisar, como faturamento, produtos mais vendidos ou entregas."; }
+                    FormChoice {
+                        model: root.report-kind-options;
+                        current-index <=> root.report-kind-index;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 5px;
+                    HelpLabel { label: "De"; help: "Data inicial. Formato: dd/mm/aaaa. Deixe em branco para começar no primeiro dia do mês."; }
+                    FormInput { placeholder-text: "dd/mm/aaaa"; text <=> root.report-from; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 5px;
+                    HelpLabel { label: "Até"; help: "Data final. Formato: dd/mm/aaaa. Deixe em branco para incluir até hoje."; }
+                    FormInput { placeholder-text: "dd/mm/aaaa"; text <=> root.report-to; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "Período rápido:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                ChipButton { text: "Hoje"; clicked => { root.report-apply-period-preset("today"); } }
+                ChipButton { text: "7 dias"; clicked => { root.report-apply-period-preset("7days"); } }
+                ChipButton { text: "Este mês"; clicked => { root.report-apply-period-preset("this-month"); } }
+                ChipButton { text: "Mês anterior"; clicked => { root.report-apply-period-preset("last-month"); } }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "Relatórios de situação atual ignoram o período.";
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    SectionTitle { text: root.report-title != "" ? root.report-title : "Resultado do relatório"; font-size: 15px; wrap: word-wrap; }
+                    if root.report-summary != "" : Text { text: root.report-summary; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    CountPill { text: root.report-rows.length == 1 ? "1 linha" : root.report-rows.length + " linhas"; }
+                }
+            }
+
+            for header in root.report-header : TableHead {
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text { text: header.c1; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                    Text { text: header.c2; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                    Text { text: header.c3; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                    Text { text: header.c4; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                    Text { text: header.c5; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    for row in root.report-rows : ListRow {
+                        height: 36px;
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text { text: row.c1; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.c2; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.c3; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.c4; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            Text { text: row.c5; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                        }
+                    }
+                    if root.report-rows.length == 0 : EmptyState {
+                        icon-name: "reports";
+                        title: "Nenhum dado carregado";
+                        subtitle: "Escolha o tipo de relatório e clique em \"Gerar relatório\" acima.";
+                    }
+                }
+            }
+        }
+    }
+}

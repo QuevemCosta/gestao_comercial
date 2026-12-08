@@ -1,0 +1,1196 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    OrderRow, OrderCustomerOption, ItemRow, Theme, FormInput, FormChoice,
+    FormTextArea, BlockHeader, FieldError, SegmentedToggle, Card,
+    SectionTitle, FieldLabel, HelpLabel, ActionButton, LinkButton, ListRow,
+    TableHead, ConfirmDangerButton, NoticeBox, StatusBadge, ChipButton,
+    RefreshButton, VectorIcon, RowActionButton, EmptyState, SegmentedTabs
+} from "../components.slint";
+
+export component OrdersView inherits VerticalLayout {
+    in property <length> window-width: 1200px;
+
+    in-out property <int> order-tab: 0;
+    in property <[OrderRow]> orders: [];
+    in-out property <string> order-search: "";
+    in-out property <int> order-status-filter: 0;
+    in-out property <int> order-step: 0;
+    in property <string> order-id: "";
+    in property <int> order-customer-index: -1;
+    in-out property <string> order-customer-search: "";
+    in-out property <bool> order-customer-picker-open: false;
+    in property <[OrderCustomerOption]> order-customer-matches: [];
+    in property <string> order-customer-name: "";
+    in property <string> order-customer-phone: "";
+    in property <bool> order-customer-has-address: false;
+    in-out property <int> order-origin-index: 0;
+    in-out property <int> order-mode-index: 0;
+    in-out property <string> order-street: "";
+    in-out property <string> order-number: "";
+    in-out property <string> order-complement: "";
+    in-out property <string> order-neighborhood: "";
+    in-out property <string> order-city: "";
+    in-out property <string> order-discount: "0,00";
+    in-out property <string> order-notes: "";
+    in property <string> order-status: "Novo pedido";
+    in property <string> order-totals: "";
+    in property <bool> order-editable: true;
+    in-out property <string> order-error-customer: "";
+    in-out property <string> order-error-street: "";
+    in-out property <string> order-error-neighborhood: "";
+    in-out property <string> order-error-city: "";
+    in-out property <bool> order-quick-customer-open: false;
+    in-out property <string> quick-customer-name: "";
+    in-out property <string> quick-customer-phone: "";
+    in-out property <string> quick-customer-street: "";
+    in-out property <string> quick-customer-neighborhood: "";
+    in-out property <string> quick-customer-city: "";
+    in-out property <string> quick-customer-error: "";
+    in property <[ItemRow]> order-items: [];
+    in property <[string]> product-options: [];
+    in-out property <int> order-item-product-index: -1;
+    in-out property <string> order-item-quantity: "1";
+    in-out property <string> order-item-price: "";
+    in-out property <string> order-item-discount: "0,00";
+    in-out property <bool> confirm-cancel-order: false;
+
+    callback search-orders();
+    callback new-order();
+    callback select-order(string);
+    callback search-order-customers();
+    callback select-order-customer(int);
+    callback save-quick-customer();
+    callback save-order();
+    callback save-order-discount();
+    callback add-order-item();
+    callback remove-order-item(int);
+    callback confirm-order();
+    callback cancel-order();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho: Título + Ação principal ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: "Pedidos";
+                font-size: 24px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: "Pedidos recebidos e em elaboração. Ao confirmar, o pedido vira venda e o estoque é baixado.";
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        if root.order-tab == 0 : VerticalLayout {
+            alignment: center;
+            ActionButton {
+                text: "+ Novo Pedido";
+                primary: true;
+                clicked => { root.new-order(); }
+            }
+        }
+
+        if root.order-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.search-orders(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM =================
+    if root.order-tab == 0 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        // Card de busca e filtro segmentado
+        Card {
+            border-radius: 12px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    FormInput {
+                        horizontal-stretch: 1;
+                        placeholder-text: "Buscar pedido por cliente ou data...";
+                        text <=> root.order-search;
+                        edited => { root.search-orders(); }
+                    }
+
+                    SegmentedTabs {
+                        options: ["Todos", "Em elaboração", "Confirmados", "Cancelados"];
+                        current-index <=> root.order-status-filter;
+                        changed => { root.search-orders(); }
+                    }
+                }
+            }
+        }
+
+        // Card da listagem
+        Card {
+            border-radius: 12px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    SectionTitle { text: "Pedidos registrados"; font-size: 14px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 22px;
+                        width: count-lbl.preferred-width + 16px;
+                        border-radius: 11px;
+                        background: Theme.surface-header;
+
+                        count-lbl := Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            text: root.orders.length == 1
+                                ? "1 pedido"
+                                : root.orders.length + " pedidos";
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                TableHead {
+                    HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text { text: "Data"; width: 135px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Cliente"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Situação"; width: 165px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Total"; width: 125px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { text: "Ação"; width: 84px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.orders : ListRow {
+                            height: 44px;
+                            selected: row.id == root.order-id;
+                            clicked => { root.select-order(row.id); }
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: row.created; width: 135px; vertical-alignment: center; color: Theme.text-muted; font-size: 12px; }
+                                Text { text: row.customer; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                VerticalLayout {
+                                    width: 165px;
+                                    alignment: center;
+                                    StatusBadge { text: row.status; }
+                                }
+                                Text { text: row.total; width: 125px; vertical-alignment: center; horizontal-alignment: right; color: Theme.text; font-size: 13px; font-weight: 700; }
+                                VerticalLayout {
+                                    width: 84px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RowActionButton {
+                                            text: row.status == "Em elaboração" ? "Editar" : "Abrir";
+                                            clicked => { root.select-order(row.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.orders.length == 0 : EmptyState {
+                            icon-name: "orders";
+                            title: "Nenhum pedido encontrado";
+                            subtitle: "Clique em \"+ Novo Pedido\" ou ajuste os filtros acima.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: FORMULÁRIO DO PEDIDO =================
+    if root.order-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        // Barra superior em card: retorno, indicador de etapas segmentado e situação do pedido
+        Card {
+            border-radius: 12px;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton {
+                        text: "← Voltar para listagem";
+                        clicked => { root.order-tab = 0; }
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Rectangle {
+                    height: 34px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.surface-header;
+
+                    HorizontalLayout {
+                        padding: 3px;
+                        spacing: 4px;
+
+                        Rectangle {
+                            height: 26px;
+                            width: step1-lbl.preferred-width + 20px;
+                            border-radius: 6px;
+                            background: root.order-step == 0 ? Theme.primary
+                                : (step1-touch.has-hover ? Theme.surface : transparent);
+
+                            step1-lbl := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "1. Dados do pedido";
+                                font-size: 12px;
+                                font-weight: root.order-step == 0 ? 700 : 600;
+                                color: root.order-step == 0 ? #ffffff : Theme.text-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            step1-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => { root.order-step = 0; }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            VectorIcon {
+                                name: "chevron-right";
+                                size: 14px;
+                                tint: Theme.text-muted;
+                            }
+                        }
+
+                        Rectangle {
+                            height: 26px;
+                            width: step2-lbl.preferred-width + 20px;
+                            border-radius: 6px;
+                            background: root.order-step == 1 ? Theme.primary
+                                : (step2-touch.has-hover ? Theme.surface : transparent);
+
+                            step2-lbl := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "2. Itens do pedido";
+                                font-size: 12px;
+                                font-weight: root.order-step == 1 ? 700 : 600;
+                                color: root.order-step == 1 ? #ffffff : Theme.text-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            step2-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.order-id != "" {
+                                        root.order-step = 1;
+                                    } else {
+                                        root.save-order();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { width: 4px; }
+
+                VerticalLayout {
+                    alignment: center;
+                    StatusBadge { text: root.order-status; }
+                }
+            }
+        }
+
+        // ================= ETAPA 1: DADOS DO PEDIDO =================
+        if root.order-step == 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                // ---------- Bloco 1: Dados do pedido ----------
+                Card {
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+
+                        BlockHeader {
+                            icon: "1";
+                            title: "Dados do pedido";
+                            subtitle: "Selecione o cliente, a origem do pedido e como o cliente vai receber.";
+                        }
+
+                        // Campo Cliente em destaque (primeiro dado obrigatório)
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: root.order-error-customer != "" ? Theme.danger : Theme.primary;
+                            background: root.order-error-customer != "" ? Theme.danger-soft : Theme.primary-soft;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    vertical-stretch: 0;
+
+                                    Text {
+                                        text: "Cliente *";
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: "(pesquise por nome ou telefone)";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+
+                                    if root.order-id == "" && root.order-editable : ChipButton {
+                                        text: root.order-quick-customer-open ? "Fechar cadastro" : "+ Novo cliente";
+                                        active: root.order-quick-customer-open;
+                                        clicked => {
+                                            root.order-quick-customer-open = !root.order-quick-customer-open;
+                                            root.quick-customer-error = "";
+                                        }
+                                    }
+                                }
+
+                                // Cliente já selecionado (visual compacto)
+                                if root.order-customer-index >= 0 && !root.order-customer-picker-open : Rectangle {
+                                    height: 42px;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface;
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 8px;
+                                        spacing: 10px;
+
+                                        Text {
+                                            text: root.order-customer-name;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if root.order-customer-phone != "" : Text {
+                                            text: "•  " + root.order-customer-phone;
+                                            font-size: 13px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+
+                                        if root.order-id == "" && root.order-editable : LinkButton {
+                                            text: "Trocar cliente";
+                                            clicked => {
+                                                root.order-customer-picker-open = true;
+                                                root.order-customer-search = "";
+                                                root.search-order-customers();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Busca de clientes por nome ou telefone
+                                if (root.order-customer-index < 0 || root.order-customer-picker-open) && root.order-id == "" && root.order-editable : VerticalLayout {
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        FormInput {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: "Digite o nome ou telefone do cliente...";
+                                            text <=> root.order-customer-search;
+                                            edited => {
+                                                root.order-customer-picker-open = true;
+                                                root.order-error-customer = "";
+                                                root.search-order-customers();
+                                            }
+                                        }
+                                        if root.order-customer-index >= 0 : ActionButton {
+                                            text: "Manter atual";
+                                            clicked => { root.order-customer-picker-open = false; }
+                                        }
+                                    }
+
+                                    // Lista de resultados filtrados
+                                    Rectangle {
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        background: Theme.surface;
+                                        height: root.order-customer-matches.length == 0
+                                            ? 44px
+                                            : min(156px, root.order-customer-matches.length * 38px + 8px);
+
+                                        ScrollView {
+                                            width: parent.width;
+                                            height: parent.height;
+
+                                            VerticalLayout {
+                                                padding: 4px;
+                                                spacing: 2px;
+
+                                                for opt in root.order-customer-matches : ListRow {
+                                                    height: 36px;
+                                                    selected: opt.index == root.order-customer-index;
+                                                    clicked => {
+                                                        root.select-order-customer(opt.index);
+                                                    }
+
+                                                    HorizontalLayout {
+                                                        width: parent.width;
+                                                        height: parent.height;
+                                                        padding-left: 10px;
+                                                        padding-right: 10px;
+                                                        spacing: 10px;
+
+                                                        Text {
+                                                            text: opt.name;
+                                                            font-size: 13px;
+                                                            font-weight: 600;
+                                                            color: Theme.text;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                            horizontal-stretch: 2;
+                                                        }
+                                                        Text {
+                                                            text: opt.phone;
+                                                            font-size: 12px;
+                                                            color: Theme.text-muted;
+                                                            vertical-alignment: center;
+                                                            horizontal-stretch: 1;
+                                                        }
+                                                        if opt.address-hint != "" : Text {
+                                                            text: opt.address-hint;
+                                                            font-size: 12px;
+                                                            color: Theme.text-muted;
+                                                            vertical-alignment: center;
+                                                            horizontal-alignment: right;
+                                                            overflow: elide;
+                                                            horizontal-stretch: 1;
+                                                        }
+                                                    }
+                                                }
+
+                                                if root.order-customer-matches.length == 0 : Text {
+                                                    height: 34px;
+                                                    text: "Nenhum cliente encontrado. Clique em \"+ Novo cliente\" acima para cadastrar.";
+                                                    font-size: 12px;
+                                                    color: Theme.text-muted;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.order-error-customer != "" : FieldError {
+                                    text: root.order-error-customer;
+                                }
+
+                                // Cadastro rápido de cliente sem perder os dados do pedido
+                                if root.order-quick-customer-open && root.order-id == "" && root.order-editable : Card {
+                                    border-radius: 10px;
+                                    border-color: Theme.primary;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 10px;
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: "Cadastro rápido de cliente";
+                                                font-size: 14px;
+                                                font-weight: 700;
+                                                color: Theme.text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: "— os dados já preenchidos no pedido serão preservados";
+                                                font-size: 12px;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 4px;
+                                                FieldLabel { text: "Nome *"; }
+                                                FormInput {
+                                                    placeholder-text: "Nome completo ou razão social";
+                                                    text <=> root.quick-customer-name;
+                                                    edited => { root.quick-customer-error = ""; }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 4px;
+                                                FieldLabel { text: "Telefone / WhatsApp *"; }
+                                                FormInput {
+                                                    placeholder-text: "(85) 99999-9999";
+                                                    text <=> root.quick-customer-phone;
+                                                    edited => { root.quick-customer-error = ""; }
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 4px;
+                                                FieldLabel { text: "Logradouro (opcional)"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Rua das Flores, 123";
+                                                    text <=> root.quick-customer-street;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 4px;
+                                                FieldLabel { text: "Bairro"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Centro";
+                                                    text <=> root.quick-customer-neighborhood;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 4px;
+                                                FieldLabel { text: "Cidade"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Fortaleza";
+                                                    text <=> root.quick-customer-city;
+                                                }
+                                            }
+                                        }
+
+                                        if root.quick-customer-error != "" : FieldError {
+                                            text: root.quick-customer-error;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                text: "Salvar e selecionar";
+                                                primary: true;
+                                                clicked => { root.save-quick-customer(); }
+                                            }
+                                            ActionButton {
+                                                text: "Cancelar";
+                                                clicked => {
+                                                    root.order-quick-customer-open = false;
+                                                    root.quick-customer-error = "";
+                                                }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Origem do pedido + Forma de recebimento
+                        if root.window-width >= 1060px : HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                HelpLabel {
+                                    label: "Origem do pedido *";
+                                    help: "Canal por onde o pedido chegou: WhatsApp, presencial (balcão) ou outro.";
+                                }
+                                FormChoice {
+                                    model: ["WhatsApp", "Presencial", "Outro"];
+                                    current-index <=> root.order-origin-index;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                HelpLabel {
+                                    label: "Forma de recebimento *";
+                                    help: "Entrega: enviamos no endereço abaixo. Retirada: cliente busca no local.";
+                                }
+                                SegmentedToggle {
+                                    option-a: "Entrega";
+                                    option-b: "Retirada";
+                                    current-index <=> root.order-mode-index;
+                                    enabled: root.order-editable;
+                                    changed(idx) => {
+                                        if idx == 1 {
+                                            root.order-error-street = "";
+                                            root.order-error-neighborhood = "";
+                                            root.order-error-city = "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.window-width < 1060px : VerticalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                spacing: 6px;
+                                HelpLabel {
+                                    label: "Origem do pedido *";
+                                    help: "Canal por onde o pedido chegou: WhatsApp, presencial (balcão) ou outro.";
+                                }
+                                FormChoice {
+                                    model: ["WhatsApp", "Presencial", "Outro"];
+                                    current-index <=> root.order-origin-index;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                HelpLabel {
+                                    label: "Forma de recebimento *";
+                                    help: "Entrega: enviamos no endereço abaixo. Retirada: cliente busca no local.";
+                                }
+                                SegmentedToggle {
+                                    option-a: "Entrega";
+                                    option-b: "Retirada";
+                                    current-index <=> root.order-mode-index;
+                                    enabled: root.order-editable;
+                                    changed(idx) => {
+                                        if idx == 1 {
+                                            root.order-error-street = "";
+                                            root.order-error-neighborhood = "";
+                                            root.order-error-city = "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Bloco 2: Endereço de entrega (visível apenas quando Entrega) ----------
+                if root.order-mode-index == 0 : Card {
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "2";
+                            title: "Endereço de entrega";
+                            subtitle: root.order-customer-has-address
+                                ? "Preenchido com o cadastro do cliente. Edições aqui valem somente para este pedido."
+                                : "Informe o endereço onde o pedido será entregue. Não altera o cadastro do cliente.";
+                        }
+
+                        // Linha 1: Logradouro + Número
+                        if root.window-width >= 1060px : HorizontalLayout {
+                            spacing: 14px;
+                            VerticalLayout {
+                                horizontal-stretch: 4;
+                                spacing: 5px;
+                                FieldLabel { text: "Logradouro *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Rua das Flores";
+                                    text <=> root.order-street;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-street = ""; }
+                                }
+                                if root.order-error-street != "" : FieldError { text: root.order-error-street; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 110px;
+                                spacing: 5px;
+                                FieldLabel { text: "Número"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: 123";
+                                    text <=> root.order-number;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                        }
+
+                        if root.window-width < 1060px : VerticalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                spacing: 5px;
+                                FieldLabel { text: "Logradouro *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Rua das Flores";
+                                    text <=> root.order-street;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-street = ""; }
+                                }
+                                if root.order-error-street != "" : FieldError { text: root.order-error-street; }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                FieldLabel { text: "Número"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: 123";
+                                    text <=> root.order-number;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                        }
+
+                        // Linha 2: Bairro + Complemento + Cidade
+                        if root.window-width >= 1060px : HorizontalLayout {
+                            spacing: 14px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                FieldLabel { text: "Bairro *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Centro";
+                                    text <=> root.order-neighborhood;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-neighborhood = ""; }
+                                }
+                                if root.order-error-neighborhood != "" : FieldError { text: root.order-error-neighborhood; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                FieldLabel { text: "Complemento"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Apto 202, Bloco B";
+                                    text <=> root.order-complement;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                FieldLabel { text: "Cidade *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Fortaleza";
+                                    text <=> root.order-city;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-city = ""; }
+                                }
+                                if root.order-error-city != "" : FieldError { text: root.order-error-city; }
+                            }
+                        }
+
+                        if root.window-width < 1060px : VerticalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                spacing: 5px;
+                                FieldLabel { text: "Bairro *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Centro";
+                                    text <=> root.order-neighborhood;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-neighborhood = ""; }
+                                }
+                                if root.order-error-neighborhood != "" : FieldError { text: root.order-error-neighborhood; }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                FieldLabel { text: "Complemento"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Apto 202, Bloco B";
+                                    text <=> root.order-complement;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                FieldLabel { text: "Cidade *"; }
+                                FormInput {
+                                    placeholder-text: "Ex.: Fortaleza";
+                                    text <=> root.order-city;
+                                    enabled: root.order-editable;
+                                    edited => { root.order-error-city = ""; }
+                                }
+                                if root.order-error-city != "" : FieldError { text: root.order-error-city; }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Bloco 3: Observações ----------
+                Card {
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+
+                        BlockHeader {
+                            icon: root.order-mode-index == 0 ? "3" : "2";
+                            title: "Observações";
+                            subtitle: "Opcional — combinados, horário de entrega ou instruções especiais.";
+                        }
+
+                        FormTextArea {
+                            text <=> root.order-notes;
+                            placeholder-text: "Adicione informações importantes sobre este pedido...";
+                            enabled: root.order-editable;
+                        }
+                    }
+                }
+
+                // ---------- Rodapé: botão de continuidade ----------
+                HorizontalLayout {
+                    spacing: 12px;
+                    vertical-stretch: 0;
+
+                    Text {
+                        text: "Campos marcados com * são obrigatórios.";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if root.order-editable : ActionButton {
+                        text: "Continuar para itens  →";
+                        primary: true;
+                        clicked => { root.save-order(); }
+                    }
+                    if !root.order-editable && root.order-id != "" : ActionButton {
+                        text: "Ver itens do pedido  →";
+                        primary: true;
+                        clicked => { root.order-step = 1; }
+                    }
+                }
+            }
+        }
+
+        // ================= ETAPA 2: ITENS DO PEDIDO =================
+        if root.order-step == 1 && root.order-id != "" : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                // Card resumo do cliente/recebimento
+                Card {
+                    border-radius: 12px;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 8px;
+                            background: Theme.primary-soft;
+
+                            VectorIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                name: "customers";
+                                size: 17px;
+                                tint: Theme.primary;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            alignment: center;
+                            Text {
+                                text: root.order-customer-name != "" ? root.order-customer-name : "Cliente selecionado";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: (root.order-mode-index == 0 ? "Entrega" : "Retirada")
+                                    + (root.order-mode-index == 0 && root.order-city != "" ? " • " + root.order-neighborhood + ", " + root.order-city : "");
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            LinkButton {
+                                text: "← Editar dados do pedido";
+                                clicked => { root.order-step = 0; }
+                            }
+                        }
+                    }
+                }
+
+                // Card de inclusão de itens
+                if root.order-editable : Card {
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "+";
+                            title: "Adicionar produto ao pedido";
+                            subtitle: "Escolha o produto e a quantidade; o preço unitário do cadastro é usado automaticamente se deixado em branco.";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 3;
+                                spacing: 5px;
+                                HelpLabel { label: "Produto *"; help: "Escolha um produto cadastrado. O preço de venda é preenchido automaticamente."; }
+                                FormChoice {
+                                    model: root.product-options;
+                                    current-index <=> root.order-item-product-index;
+                                    enabled: root.order-editable;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Quantidade *"; help: "Quantas unidades o cliente está levando. Exemplo: 2."; }
+                                FormInput { text <=> root.order-item-quantity; enabled: root.order-editable; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Preço unitário"; help: "Deixe em branco para usar o preço de venda do cadastro. Preencha só se o valor for negociado."; }
+                                FormInput { placeholder-text: "Padrão"; text <=> root.order-item-price; enabled: root.order-editable; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Desconto (R$)"; help: "Desconto em reais só para este item. Exemplo: 5,00. Deixe 0,00 se não houver."; }
+                                FormInput { text <=> root.order-item-discount; enabled: root.order-editable; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            ActionButton {
+                                text: "+ Adicionar item";
+                                primary: true;
+                                enabled: root.order-editable;
+                                clicked => { root.add-order-item(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+
+                // Card da lista de itens + desconto geral + totais + ações finais
+                Card {
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SectionTitle { text: "Itens do pedido"; font-size: 15px; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Rectangle {
+                                height: 22px;
+                                width: items-cnt-lbl.preferred-width + 16px;
+                                border-radius: 11px;
+                                background: Theme.surface-header;
+
+                                items-cnt-lbl := Text {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    height: parent.height;
+                                    text: root.order-items.length == 1
+                                        ? "1 item"
+                                        : root.order-items.length + " itens";
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if root.order-items.length > 0 : TableHead {
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: "Produto"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "Qtd. × Unit."; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "Desconto"; width: 100px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "Subtotal"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                if root.order-editable : Text { text: ""; width: 96px; }
+                            }
+                        }
+
+                        if root.order-items.length == 0 : Text {
+                            height: 44px;
+                            text: "Nenhum item incluído ainda. Escolha um produto no bloco acima.";
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Theme.text-muted;
+                            font-size: 13px;
+                        }
+
+                        for item in root.order-items : ListRow {
+                            height: 44px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                Text { text: item.product; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; font-size: 13px; font-weight: 600; color: Theme.text; }
+                                Text { text: item.quantity + " × " + item.unit-price; width: 130px; font-size: 13px; vertical-alignment: center; color: Theme.text; }
+                                Text { text: item.discount; width: 100px; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
+                                Text { text: item.total; width: 110px; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                                if root.order-editable : VerticalLayout {
+                                    width: 96px;
+                                    alignment: center;
+                                    ActionButton {
+                                        text: "Remover";
+                                        danger: true;
+                                        enabled: root.order-editable;
+                                        clicked => { root.remove-order-item(item.index); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.order-items.length > 0 && root.order-editable : HorizontalLayout {
+                            padding-top: 4px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                width: 230px;
+                                spacing: 5px;
+                                HelpLabel { label: "Desconto geral no pedido"; help: "Desconto em reais aplicado sobre o total dos itens. Exemplo: 10,00. Clique em Aplicar desconto para atualizar o total."; }
+                                FormInput { text <=> root.order-discount; enabled: root.order-editable; }
+                            }
+                            VerticalLayout {
+                                spacing: 5px;
+                                Rectangle { height: 18px; }
+                                ActionButton {
+                                    text: "Aplicar desconto";
+                                    enabled: root.order-editable;
+                                    clicked => { root.save-order-discount(); }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+
+                        // Resumo financeiro destacado
+                        Rectangle {
+                            min-height: 54px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
+
+                            Text {
+                                x: 16px;
+                                width: parent.width - 32px;
+                                height: parent.height;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                text: root.order-totals;
+                            }
+                        }
+
+                        if !root.order-editable : NoticeBox {
+                            text: "Este pedido está com situação \"" + root.order-status + "\" e não pode mais ser editado.";
+                        }
+
+                        if root.order-editable : HorizontalLayout {
+                            padding-top: 4px;
+                            spacing: 10px;
+                            ActionButton {
+                                text: "Confirmar pedido e gerar venda";
+                                primary: true;
+                                enabled: root.order-items.length > 0;
+                                clicked => { root.confirm-order(); }
+                            }
+                            ConfirmDangerButton {
+                                label: "Cancelar pedido";
+                                prompt: "Cancelar este pedido?";
+                                confirm-label: "Sim, cancelar";
+                                confirming <=> root.confirm-cancel-order;
+                                confirmed => { root.cancel-order(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

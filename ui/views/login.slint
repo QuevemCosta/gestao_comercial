@@ -1,0 +1,117 @@
+import { Palette } from "std-widgets.slint";
+import {
+    Theme, FormInput, Card, FieldLabel, ActionButton, NoticeBox
+} from "../components.slint";
+
+// ---------- Janela de Login (Modo Multi-Usuário) ----------
+
+export component LoginWindow inherits Window {
+    title: "Gestão Comercial — Acesso Multi-Usuário";
+    preferred-width: 440px;
+    preferred-height: 460px;
+    min-width: 400px;
+    min-height: 420px;
+
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+    background: Theme.sidebar;
+
+    in-out property <string> server-url: "http://127.0.0.1:8080";
+    in-out property <string> username: "";
+    in-out property <string> password: "";
+    in-out property <string> error-message: "";
+    in-out property <bool> busy: false;
+
+    callback submit-login();
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+        alignment: center;
+
+        // Cabeçalho de marca alinhado à Sidebar
+        VerticalLayout {
+            spacing: 6px;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: "Gestão";
+                    font-size: 22px;
+                    font-weight: 800;
+                    color: #ffffff;
+                }
+                Text {
+                    text: "Comercial";
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.sidebar-accent;
+                }
+            }
+            Text {
+                text: "Acesso Multi-Usuário";
+                font-size: 12px;
+                color: Theme.sidebar-muted;
+                horizontal-alignment: center;
+            }
+        }
+
+        Card {
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+
+                Text {
+                    text: "Conecte-se ao servidor da loja para continuar.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                }
+
+                if root.error-message != "" : NoticeBox {
+                    text: root.error-message;
+                    warning: true;
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Servidor da loja"; }
+                    FormInput {
+                        text <=> root.server-url;
+                        placeholder-text: "http://192.168.0.10:8080";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Usuário"; }
+                    FormInput {
+                        text <=> root.username;
+                        placeholder-text: "Ex.: admin";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Senha"; }
+                    FormInput {
+                        input-type: InputType.password;
+                        text <=> root.password;
+                        accepted => { root.submit-login(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: 6px;
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        text: root.busy ? "Conectando..." : "Entrar";
+                        primary: true;
+                        enabled: !root.busy;
+                        clicked => { root.submit-login(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,363 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    BalanceRow, PaymentRow, Theme, FormInput, FormChoice, Card,
+    SectionTitle, HelpLabel, ActionButton, LinkButton, ListRow, TableHead,
+    NoticeBox, CountPill, RowActionButton, RefreshButton, EmptyState
+} from "../components.slint";
+
+export component PaymentsView inherits VerticalLayout {
+    in-out property <int> payment-tab: 0;
+    in property <int> pay-source-tab: 0;
+    in property <[BalanceRow]> balances: [];
+    in property <[BalanceRow]> rental-balances: [];
+    in property <string> pay-sale-id: "";
+    in property <string> pay-title: "Selecione uma venda ou locação";
+    in property <string> pay-summary: "";
+    in property <[PaymentRow]> pay-history: [];
+    in property <bool> pay-has-balance: false;
+    in property <string> pay-remaining-amount: "";
+    in-out property <string> pay-amount: "";
+    in-out property <int> pay-method-index: 0;
+    in-out property <int> pay-account-index: 0;
+    in-out property <string> pay-notes: "";
+    in property <[string]> payment-account-options: [];
+
+    callback switch-payment-source(int);
+    callback refresh-payments();
+    callback select-payment-sale(string);
+    callback select-payment-rental(string);
+    callback register-payment();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Recebimentos"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Vendas e locações com saldo a receber e registro de pagamentos"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        if root.payment-tab == 0 : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 36px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.surface-header;
+
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+
+                    Rectangle {
+                        height: 28px;
+                        width: tab0-lbl.preferred-width + 20px;
+                        border-radius: 6px;
+                        background: root.pay-source-tab == 0 ? Theme.primary
+                            : (tab0-touch.has-hover ? Theme.surface : transparent);
+
+                        tab0-lbl := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Vendas (" + root.balances.length + ")";
+                            font-size: 12px;
+                            font-weight: root.pay-source-tab == 0 ? 700 : 600;
+                            color: root.pay-source-tab == 0 ? #ffffff : Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        tab0-touch := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.switch-payment-source(0); }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 28px;
+                        width: tab1-lbl.preferred-width + 20px;
+                        border-radius: 6px;
+                        background: root.pay-source-tab == 1 ? Theme.primary
+                            : (tab1-touch.has-hover ? Theme.surface : transparent);
+
+                        tab1-lbl := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Locações (" + root.rental-balances.length + ")";
+                            font-size: 12px;
+                            font-weight: root.pay-source-tab == 1 ? 700 : 600;
+                            color: root.pay-source-tab == 1 ? #ffffff : Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        tab1-touch := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.switch-payment-source(1); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.payment-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.refresh-payments(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM DE TÍTULOS =================
+    if root.payment-tab == 0 : Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                SectionTitle {
+                    text: root.pay-source-tab == 0 ? "Vendas com saldo a receber" : "Locações com saldo a receber";
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                CountPill {
+                    text: root.pay-source-tab == 0
+                        ? (root.balances.length == 1 ? "1 título" : root.balances.length + " títulos")
+                        : (root.rental-balances.length == 1 ? "1 título" : root.rental-balances.length + " títulos");
+                }
+            }
+
+            TableHead {
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text { text: "Número"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Cliente"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: "Total"; width: 120px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "Saldo a receber"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "Ação"; width: 92px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    if root.pay-source-tab == 0 : VerticalLayout {
+                        spacing: 2px;
+                        for row in root.balances : ListRow {
+                            height: 44px;
+                            selected: row.id == root.pay-sale-id;
+                            clicked => { root.select-payment-sale(row.id); }
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: row.number; width: 130px; font-size: 13px; font-weight: 700; color: Theme.primary; vertical-alignment: center; }
+                                Text { text: row.customer; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; color: Theme.text; vertical-alignment: center; }
+                                Text { text: row.total; width: 120px; font-size: 13px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { text: row.balance; width: 130px; font-size: 13px; font-weight: 700; color: Theme.text-warning; horizontal-alignment: right; vertical-alignment: center; }
+                                VerticalLayout {
+                                    width: 92px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RowActionButton { text: "Receber"; clicked => { root.select-payment-sale(row.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.balances.length == 0 : EmptyState {
+                            icon-name: "payments";
+                            title: "Nenhuma venda com saldo a receber";
+                            subtitle: "Todos os títulos de venda estão quitados.";
+                        }
+                    }
+                    if root.pay-source-tab == 1 : VerticalLayout {
+                        spacing: 2px;
+                        for row in root.rental-balances : ListRow {
+                            height: 44px;
+                            selected: row.id == root.pay-sale-id;
+                            clicked => { root.select-payment-rental(row.id); }
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: row.number; width: 130px; font-size: 13px; font-weight: 700; color: Theme.purple; vertical-alignment: center; }
+                                Text { text: row.customer; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; color: Theme.text; vertical-alignment: center; }
+                                Text { text: row.total; width: 120px; font-size: 13px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { text: row.balance; width: 130px; font-size: 13px; font-weight: 700; color: Theme.text-warning; horizontal-alignment: right; vertical-alignment: center; }
+                                VerticalLayout {
+                                    width: 92px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RowActionButton { text: "Receber"; clicked => { root.select-payment-rental(row.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.rental-balances.length == 0 : EmptyState {
+                            icon-name: "payments";
+                            title: "Nenhuma locação com saldo a receber";
+                            subtitle: "Todos os títulos de locação estão quitados.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: REGISTRO DE PAGAMENTO E HISTÓRICO =================
+    if root.payment-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton { text: "← Voltar para listagem"; clicked => { root.payment-tab = 0; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    CountPill { text: root.pay-source-tab == 0 ? "Venda" : "Locação"; }
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            ScrollView {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+                    SectionTitle { text: root.pay-title; font-size: 17px; wrap: word-wrap; }
+
+                    Rectangle {
+                        min-height: 52px;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            text: root.pay-summary;
+                        }
+                    }
+
+                    SectionTitle { text: "Pagamentos registrados"; font-size: 14px; }
+                    if root.pay-history.length == 0 : Text {
+                        text: "Nenhum pagamento registrado ainda.";
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                    }
+                    for payment in root.pay-history : ListRow {
+                        height: 36px;
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                            Text { text: payment.method; width: 135px; font-size: 13px; color: Theme.text; vertical-alignment: center; }
+                            Text { text: payment.amount; font-size: 13px; font-weight: 700; color: Theme.text-success; vertical-alignment: center; }
+                            Text { text: payment.notes; horizontal-stretch: 1; overflow: elide; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                        }
+                    }
+
+                    if !root.pay-has-balance : NoticeBox {
+                        text: "Não há saldo pendente para receber neste registro.";
+                    }
+
+                    if root.pay-has-balance : VerticalLayout {
+                        spacing: 12px;
+                        Rectangle { height: 1px; background: Theme.border; }
+                        SectionTitle { text: "Registrar recebimento"; font-size: 14px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Valor recebido *"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo a receber. Exemplo: 50,00."; }
+                                FormInput { placeholder-text: "0,00"; text <=> root.pay-amount; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Forma de pagamento *"; help: "Como o cliente pagou: dinheiro, PIX ou cartão. Isso ajuda a conferir o caixa no fim do dia."; }
+                                FormChoice {
+                                    model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
+                                    current-index <=> root.pay-method-index;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, dinheiro vai para Caixa, PIX para PIX e cartões para Banco."; }
+                                FormChoice {
+                                    model: root.payment-account-options;
+                                    current-index <=> root.pay-account-index;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Observação"; help: "Opcional. Exemplo: sinal pago na retirada, ou comprovante PIX nº 123."; }
+                            FormInput { placeholder-text: "Opcional — comprovante ou referência..."; text <=> root.pay-notes; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            ActionButton {
+                                text: "Registrar recebimento";
+                                primary: true;
+                                clicked => { root.register-payment(); }
+                            }
+                            ActionButton {
+                                text: "Usar saldo total (R$ " + root.pay-remaining-amount + ")";
+                                clicked => { root.pay-amount = root.pay-remaining-amount; }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

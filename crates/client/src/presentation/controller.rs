@@ -36,6 +36,7 @@ use super::{
     OrderRow, PaymentRow, ProductRow, SaleRow,
 };
 pub mod cash_flow;
+pub mod dashboard;
 pub mod logistics;
 pub mod reports;
 pub mod settings;

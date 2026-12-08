@@ -1,0 +1,554 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    RentalRow, RentalLineRow, DraftLineRow, PaymentRow, Theme, FormInput,
+    FormChoice, BlockHeader, Card, SectionTitle, HelpLabel, ActionButton,
+    LinkButton, ListRow, TableHead, ConfirmDangerButton, NoticeBox,
+    StatusBadge, ChipButton, RefreshButton, CountPill, RowActionButton,
+    EmptyState, SegmentedTabs
+} from "../components.slint";
+
+export component RentalsView inherits VerticalLayout {
+    in-out property <int> rental-tab: 0;
+    in property <[string]> customer-options: [];
+    in property <[string]> rental-item-options: [];
+    in property <[string]> payment-account-options: [];
+    in property <[RentalRow]> rentals: [];
+    in-out property <string> rental-search: "";
+    in-out property <int> rental-status-filter: 0;
+    in property <string> rental-id: "";
+    in property <string> rental-title: "Nova locação";
+    in property <string> rental-status: "";
+    in property <string> rental-summary: "";
+    in property <[RentalLineRow]> rental-lines: [];
+    in property <[string]> rental-line-options: [];
+    in property <[PaymentRow]> rental-payments: [];
+    in property <bool> rental-can-pickup: false;
+    in property <bool> rental-can-return: false;
+    in property <bool> rental-can-pay: false;
+    in property <string> rental-remaining-amount: "";
+    in property <bool> rental-can-cancel: false;
+    in property <bool> rental-is-closed: false;
+    in-out property <bool> confirm-cancel-rental: false;
+    in-out property <int> rental-customer-index: -1;
+    in-out property <string> rental-pickup: "";
+    in-out property <string> rental-expected: "";
+    in-out property <string> rental-discount: "0,00";
+    in-out property <int> rental-draft-item-index: -1;
+    in-out property <string> rental-draft-quantity: "1";
+    in-out property <string> rental-draft-price: "";
+    in property <[DraftLineRow]> rental-draft: [];
+    in-out property <string> rental-cancel-reason: "";
+    in-out property <int> rental-return-line-index: -1;
+    in-out property <string> rental-return-returned: "0";
+    in-out property <string> rental-return-damaged: "0";
+    in-out property <string> rental-return-lost: "0";
+    in-out property <string> rental-return-notes: "";
+    in-out property <string> rental-pay-amount: "";
+    in-out property <int> rental-pay-method-index: 0;
+    in-out property <int> rental-pay-account-index: 0;
+
+    callback search-rentals();
+    callback rental-apply-period-preset(string);
+    callback new-rental();
+    callback select-rental(string);
+    callback rental-draft-add();
+    callback rental-draft-remove(int);
+    callback rental-create();
+    callback rental-pick-up();
+    callback rental-cancel();
+    callback rental-register-return();
+    callback rental-return-all-good();
+    callback rental-pay();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text { text: "Locações"; font-size: 24px; font-weight: 700; color: Theme.text; }
+            Text { text: "Reservas por período, retiradas, devoluções e pagamentos"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        if root.rental-tab == 0 : VerticalLayout {
+            alignment: center;
+            ActionButton { text: "+ Nova Locação"; primary: true; clicked => { root.new-rental(); } }
+        }
+
+        if root.rental-tab == 0 : VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.search-rentals(); } }
+        }
+    }
+
+    // ================= ABA 0: LISTAGEM =================
+    if root.rental-tab == 0 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    FormInput {
+                        horizontal-stretch: 1;
+                        placeholder-text: "Buscar por número da locação ou cliente...";
+                        text <=> root.rental-search;
+                        edited => { root.search-rentals(); }
+                    }
+
+                    SegmentedTabs {
+                        options: ["Todas", "Atrasadas", "Retiradas", "Reservadas", "Encerradas"];
+                        current-index <=> root.rental-status-filter;
+                        changed => { root.search-rentals(); }
+                    }
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    SectionTitle { text: "Locações registradas"; font-size: 14px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    CountPill { text: root.rentals.length == 1 ? "1 locação" : root.rentals.length + " locações"; }
+                }
+
+                TableHead {
+                    HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text { text: "Locação"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Cliente"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Período"; width: 220px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Situação"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Saldo"; width: 110px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { text: "Ação"; width: 84px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 2px;
+                        for row in root.rentals : ListRow {
+                            height: 44px;
+                            selected: row.id == root.rental-id;
+                            clicked => { root.select-rental(row.id); }
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text { text: row.number; width: 130px; font-size: 13px; font-weight: 700; vertical-alignment: center; color: Theme.purple; }
+                                Text { text: row.customer; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                                Text { text: row.period; width: 220px; font-size: 12px; overflow: elide; vertical-alignment: center; color: Theme.text-muted; }
+                                VerticalLayout {
+                                    width: 110px;
+                                    alignment: center;
+                                    StatusBadge { text: row.status; }
+                                }
+                                Text { text: row.balance; width: 110px; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                                VerticalLayout {
+                                    width: 84px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RowActionButton { text: "Abrir"; clicked => { root.select-rental(row.id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.rentals.length == 0 : EmptyState {
+                            icon-name: "rentals";
+                            title: "Nenhuma locação encontrada";
+                            subtitle: "Clique em \"+ Nova Locação\" ou ajuste os filtros acima.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= ABA 1: FORMULÁRIO / DETALHES =================
+    if root.rental-tab == 1 : VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    alignment: center;
+                    LinkButton { text: "← Voltar para listagem"; clicked => { root.rental-tab = 0; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    StatusBadge { text: root.rental-id == "" ? "Nova locação" : root.rental-status; }
+                }
+            }
+        }
+
+        Card {
+            vertical-stretch: 1;
+            ScrollView {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+
+                    // ---- Nova locação ----
+                    if root.rental-id == "" : VerticalLayout {
+                        spacing: 14px;
+
+                        // Bloco 1: Cliente e período
+                        Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+
+                                BlockHeader {
+                                    icon: "1";
+                                    title: "Cliente e período da locação";
+                                    subtitle: "Selecione o cliente, defina o período de retirada/devolução e eventual desconto.";
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 2;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Cliente *"; help: "Quem está alugando. Cadastre o cliente na tela Clientes se ainda não existir."; }
+                                        FormChoice { model: root.customer-options; current-index <=> root.rental-customer-index; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Desconto (R$)"; help: "Desconto em reais sobre o total da locação. Deixe 0,00 se não houver."; }
+                                        FormInput { placeholder-text: "0,00"; text <=> root.rental-discount; }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Atalhos de período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                    ChipButton { text: "Hoje (08h → 18h)"; clicked => { root.rental-apply-period-preset("today"); } }
+                                    ChipButton { text: "Amanhã (08h → 18h)"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
+                                    ChipButton { text: "Próximas 24h"; clicked => { root.rental-apply-period-preset("24h"); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Retirada *"; help: "Data e hora em que o cliente leva os itens. Formato: dd/mm/aaaa hh:mm."; }
+                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-pickup; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Devolução prevista *"; help: "Data e hora combinadas para devolver. Após este horário, aparece como atrasada."; }
+                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-expected; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bloco 2: Itens da locação
+                        Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+
+                                BlockHeader {
+                                    icon: "2";
+                                    title: "Itens da locação";
+                                    subtitle: "Adicione os itens desejados; a disponibilidade é conferida para o período informado.";
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 3;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Item *"; help: "Escolha o item de locação (mesa, cadeira etc.)."; }
+                                        FormChoice { model: root.rental-item-options; current-index <=> root.rental-draft-item-index; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Quantidade *"; help: "Quantas unidades desse item. Exemplo: 30."; }
+                                        FormInput { placeholder-text: "Ex.: 10"; text <=> root.rental-draft-quantity; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
+                                        HelpLabel { label: "Valor unitário (R$)"; help: "Deixe em branco para usar o valor da tabela do item."; }
+                                        FormInput { placeholder-text: "Valor tabela"; text <=> root.rental-draft-price; }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    ActionButton { text: "+ Adicionar à locação"; clicked => { root.rental-draft-add(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+
+                                if root.rental-draft.length == 0 : Text {
+                                    text: "Nenhum item incluído ainda. Selecione um item acima e clique em \"+ Adicionar à locação\".";
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                }
+
+                                for line in root.rental-draft : ListRow {
+                                    height: 44px;
+                                    HorizontalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        padding-left: 12px;
+                                        padding-right: 8px;
+                                        spacing: 10px;
+                                        Text { text: line.item; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; font-weight: 600; }
+                                        Text { text: line.quantity + " × " + line.price; vertical-alignment: center; color: Theme.text-muted; }
+                                        Text { text: line.total; font-weight: 700; vertical-alignment: center; color: Theme.text; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            ActionButton { text: "Remover"; danger: true; clicked => { root.rental-draft-remove(line.index); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Rodapé padronizado
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Campos marcados com * são obrigatórios.";
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            ActionButton { text: "Criar locação  →"; primary: true; clicked => { root.rental-create(); } }
+                        }
+                    }
+
+                    // ---- Locação existente ----
+                    if root.rental-id != "" : VerticalLayout {
+                        spacing: 14px;
+                        SectionTitle { text: root.rental-title; font-size: 18px; wrap: word-wrap; }
+
+                        Rectangle {
+                            min-height: 52px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
+                            Text {
+                                x: 16px;
+                                width: parent.width - 32px;
+                                height: parent.height;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                text: root.rental-summary;
+                            }
+                        }
+
+                        SectionTitle { text: "Itens da locação"; font-size: 14px; }
+                        for line in root.rental-lines : ListRow {
+                            height: 36px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                Text { text: line.item; horizontal-stretch: 1; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                                Text { text: "Locado " + line.quantity; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "Devolvidas " + line.returned; font-size: 12px; color: Theme.text-success; vertical-alignment: center; }
+                                Text { text: "Danificadas " + line.damaged; font-size: 12px; color: Theme.text-warning; vertical-alignment: center; }
+                                Text { text: "Perdidas " + line.lost; font-size: 12px; color: Theme.text-danger; vertical-alignment: center; }
+                                Text { text: "Pendentes " + line.outstanding; font-size: 12px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                            }
+                        }
+
+                        if root.rental-is-closed && !root.rental-can-pay : NoticeBox {
+                            text: "Esta locação está com situação \"" + root.rental-status + "\" e não possui ações pendentes.";
+                        }
+
+                        if root.rental-can-pickup : VerticalLayout {
+                            spacing: 10px;
+                            Rectangle { height: 1px; background: Theme.border; }
+                            SectionTitle { text: "Próximo passo: Retirada"; font-size: 14px; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                ActionButton { text: "Marcar como retirada"; primary: true; clicked => { root.rental-pick-up(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        if root.rental-can-return : VerticalLayout {
+                            spacing: 10px;
+                            Rectangle { height: 1px; background: Theme.border; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                SectionTitle { text: "Devolução"; font-size: 14px; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                                ActionButton {
+                                    text: "Devolver tudo em bom estado";
+                                    primary: true;
+                                    clicked => { root.rental-return-all-good(); }
+                                }
+                            }
+                            Text {
+                                text: "Ou registre devolução parcial / com avarias e perdas por item abaixo:";
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                            }
+                            HelpLabel { label: "Linha do item"; help: "Escolha qual item está sendo devolvido, caso a locação tenha mais de um."; }
+                            FormChoice { model: root.rental-line-options; current-index <=> root.rental-return-line-index; }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Devolvidas em bom estado"; help: "Quantidade que voltou sem problemas. Exemplo: 28."; }
+                                    FormInput { text <=> root.rental-return-returned; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Danificadas"; help: "Voltaram, mas com avaria. Ficam disponíveis para locação até você dar baixa."; }
+                                    FormInput { text <=> root.rental-return-damaged; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Perdidas"; help: "Não voltaram. Exemplo: 1. Elas saem do estoque de locação."; }
+                                    FormInput { text <=> root.rental-return-lost; }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                HelpLabel { label: "Observações sobre danos"; help: "Descreva a avaria, se houver. Exemplo: pé quebrado na cadeira nº 5."; }
+                                FormInput { placeholder-text: "Opcional"; text <=> root.rental-return-notes; }
+                            }
+                            HorizontalLayout {
+                                ActionButton { text: "Registrar devolução"; primary: true; clicked => { root.rental-register-return(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.border; }
+                        SectionTitle { text: "Pagamentos recebidos"; font-size: 14px; }
+                        if root.rental-payments.length == 0 : Text {
+                            text: "Nenhum pagamento registrado ainda.";
+                            font-size: 13px;
+                            color: Theme.text-muted;
+                        }
+                        for payment in root.rental-payments : ListRow {
+                            height: 34px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                Text { text: payment.occurred; width: 130px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: payment.method; width: 130px; font-size: 13px; color: Theme.text; vertical-alignment: center; }
+                                Text { text: payment.amount; font-size: 13px; font-weight: 700; color: Theme.text-success; vertical-alignment: center; }
+                                Text { text: payment.notes; horizontal-stretch: 1; overflow: elide; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                            }
+                        }
+
+                        if root.rental-can-pay : VerticalLayout {
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Valor recebido"; help: "Quanto o cliente pagou agora. Não pode ser maior que o saldo. Exemplo: 50,00."; }
+                                    FormInput { text <=> root.rental-pay-amount; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Forma de pagamento"; help: "Como o cliente pagou: dinheiro, PIX ou cartão."; }
+                                    FormChoice {
+                                        model: ["Dinheiro", "PIX", "Cartão de crédito", "Cartão de débito"];
+                                        current-index <=> root.rental-pay-method-index;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Conta no fluxo de caixa"; help: "Opcional. No modo automático, escolhe a conta conforme a forma de pagamento."; }
+                                    FormChoice {
+                                        model: root.payment-account-options;
+                                        current-index <=> root.rental-pay-account-index;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                ActionButton { text: "Registrar pagamento"; primary: true; clicked => { root.rental-pay(); } }
+                                ActionButton {
+                                    text: "Usar saldo total (R$ " + root.rental-remaining-amount + ")";
+                                    clicked => { root.rental-pay-amount = root.rental-remaining-amount; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        if root.rental-can-cancel : VerticalLayout {
+                            spacing: 10px;
+                            Rectangle { height: 1px; background: Theme.border; }
+                            SectionTitle { text: "Cancelamento"; font-size: 14px; }
+                            HelpLabel { label: "Motivo do cancelamento"; help: "Só é possível cancelar uma locação que ainda não foi retirada. Exemplo: cliente desistiu."; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                FormInput { text <=> root.rental-cancel-reason; horizontal-stretch: 1; }
+                                ConfirmDangerButton {
+                                    label: "Cancelar locação";
+                                    prompt: "Cancelar esta locação?";
+                                    confirm-label: "Sim, cancelar";
+                                    confirming <=> root.confirm-cancel-rental;
+                                    confirmed => { root.rental-cancel(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

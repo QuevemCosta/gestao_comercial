@@ -603,3 +603,79 @@ fn date_and_period_presets_produce_valid_parseable_ranges() -> TestResult {
     assert!(!c.delivery_day_preset("tomorrow").is_empty());
     Ok(())
 }
+
+
+#[test]
+fn dashboard_overview_aggregates_kpis_charts_filters_and_alerts() -> TestResult {
+    let mut c = controller()?;
+
+    // Produto sem estoque entra nos alertas e em produtos críticos
+    c.save_product(product_form("SKU-ZERO", "100,00"))?;
+    // Produto com estoque e venda parcial para gerar faturamento, recebido e a receber
+    let mut stocked = product_form("SKU-OK", "200,00");
+    stocked.initial_stock = "5".to_owned();
+    c.save_product(stocked)?;
+    c.save_customer(CustomerForm {
+        name: "Cliente Painel".to_owned(),
+        phone: "(85) 99999-1111".to_owned(),
+        ..CustomerForm::default()
+    })?;
+    c.load_lookups()?;
+
+    let order_id = c.save_order(OrderForm {
+        customer_index: 0,
+        origin_index: 0,
+        mode_index: 1, // Retirada
+        ..OrderForm::default()
+    })?;
+    let prod_idx = c
+        .product_rows("")?
+        .iter()
+        .position(|p| p.sku.as_str() == "SKU-OK")
+        .unwrap() as i32;
+    c.add_order_item(
+        &order_id,
+        ItemForm {
+            product_index: prod_idx,
+            quantity: "2".to_owned(),
+            unit_price: String::new(),
+            discount: "0,00".to_owned(),
+        },
+    )?;
+    c.confirm_order(&order_id)?;
+    let sale_id = c.sale_rows("")?[0].id.to_string();
+    c.register_payment(&sale_id, 1, "150,00", "PIX")?;
+
+    // Escopo "Ver todas" (0), Período "Hoje" (0), gráficos "Hoje" (0)
+    let ov = c.dashboard_overview(0, 0, 0, 0)?;
+    assert_eq!(ov.sold_label, "Vendido hoje");
+    assert_eq!(ov.sold_value, "R$ 400,00");
+    assert_eq!(ov.sold_badge, "+1 pedido");
+    assert_eq!(ov.received_value, "R$ 150,00");
+    assert_eq!(ov.receivable_value, "R$ 250,00");
+    assert_eq!(ov.receivable_subtitle, "1 título");
+    assert_eq!(ov.alerts.len(), 4);
+    assert_eq!(ov.alerts[2].title.as_str(), "Produtos sem estoque");
+    assert_eq!(ov.alerts[2].count.as_str(), "01");
+    assert_eq!(ov.total_alerts_count, 1);
+    assert_eq!(ov.sales_chart.points.len(), 6);
+    assert!(!ov.sales_chart.line_path.is_empty());
+    assert!(!ov.sales_chart.area_path.is_empty());
+    assert_eq!(ov.rentals_chart.points.len(), 6);
+
+    // Filtro de período "Semana" (1) e "Mês" (2)
+    let ov_week = c.dashboard_overview(1, 1, 1, 1)?;
+    assert_eq!(ov_week.sold_label, "Vendido (7 dias)");
+    assert_eq!(ov_week.sales_chart.title, "Vendas na semana");
+    assert_eq!(ov_week.sales_chart.points.len(), 7);
+    assert_eq!(ov_week.rentals_chart.title, "Locações na semana");
+    assert_eq!(ov_week.rentals_chart.points.len(), 7);
+
+    let ov_month = c.dashboard_overview(2, 2, 2, 2)?;
+    assert_eq!(ov_month.sold_label, "Locado no mês");
+    assert_eq!(ov_month.sold_value, "R$ 0,00");
+    assert_eq!(ov_month.sales_chart.title, "Vendas no mês");
+    assert_eq!(ov_month.rentals_chart.title, "Locações no mês");
+
+    Ok(())
+}
