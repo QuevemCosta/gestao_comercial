@@ -1,19 +1,20 @@
 import { ScrollView, CheckBox, Palette } from "std-widgets.slint";
 import {
-    DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, ItemRow,
+    DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, OrderCustomerOption, ItemRow,
     SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
     DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
-    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow,
-    Theme, FormInput, FormChoice, Card, PageHeader, SectionTitle, GroupLabel,
+    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow, UserRow,
+    Theme, FormInput, FormChoice, FormTextArea, BlockHeader, FieldError, SegmentedToggle,
+    Card, PageHeader, SectionTitle, GroupLabel,
     FieldLabel, HelpLabel, InfoRow, ActionButton, LinkButton, NavItem, ListRow,
     TableHead, StatCard, ConfirmDangerButton, NoticeBox, StatusBadge, ChipButton
 } from "components.slint";
 
 export {
-    DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, ItemRow,
+    DashCard, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, OrderCustomerOption, ItemRow,
     SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
     DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
-    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow
+    CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow, UserRow
 }
 
 // ---------- Janela principal ----------
@@ -33,6 +34,25 @@ export component MainWindow inherits Window {
     in-out property <string> page: "dashboard";
     in-out property <string> message: "";
     in-out property <bool> message-is-error: false;
+
+    // ---------- Estado Multi-Usuário e Administração de Usuários ----------
+    in-out property <bool> is-multiuser: false;
+    in-out property <bool> is-admin: true;
+    in-out property <string> current-user-label: "";
+    in-out property <string> current-user-role: "";
+    in-out property <string> sync-status: "";
+    in-out property <bool> server-offline: false;
+    in-out property <string> server-offline-message: "Servidor offline — verifique se o servidor está ativo. Tentando reconectar automaticamente...";
+    in-out property <[UserRow]> admin-users: [];
+    in-out property <string> new-user-username: "";
+    in-out property <string> new-user-fullname: "";
+    in-out property <string> new-user-password: "";
+    in-out property <int> new-user-role-index: 2;
+
+    callback refresh-users();
+    callback create-user();
+    callback toggle-user(string, bool, int);
+    callback sync-refresh();
 
     // Guia interna de cada módulo: 0 = listagem, 1 = formulário.
     // Quem troca a guia é o Rust, conforme o resultado da ação (ver app.rs).
@@ -88,6 +108,8 @@ export component MainWindow inherits Window {
     in-out property <string> customer-phone: "";
     in-out property <string> customer-whatsapp: "";
     in-out property <string> customer-street: "";
+    in-out property <string> customer-number: "";
+    in-out property <string> customer-complement: "";
     in-out property <string> customer-neighborhood: "";
     in-out property <string> customer-city: "";
     in-out property <string> customer-notes: "";
@@ -100,11 +122,20 @@ export component MainWindow inherits Window {
     in-out property <[OrderRow]> orders: [];
     in-out property <string> order-search: "";
     in-out property <int> order-status-filter: 0;
+    in-out property <int> order-step: 0;
     in-out property <string> order-id: "";
     in-out property <int> order-customer-index: -1;
+    in-out property <string> order-customer-search: "";
+    in-out property <bool> order-customer-picker-open: false;
+    in-out property <[OrderCustomerOption]> order-customer-matches: [];
+    in-out property <string> order-customer-name: "";
+    in-out property <string> order-customer-phone: "";
+    in-out property <bool> order-customer-has-address: false;
     in-out property <int> order-origin-index: 0;
     in-out property <int> order-mode-index: 0;
     in-out property <string> order-street: "";
+    in-out property <string> order-number: "";
+    in-out property <string> order-complement: "";
     in-out property <string> order-neighborhood: "";
     in-out property <string> order-city: "";
     in-out property <string> order-discount: "0,00";
@@ -112,6 +143,17 @@ export component MainWindow inherits Window {
     in-out property <string> order-status: "Novo pedido";
     in-out property <string> order-totals: "";
     in-out property <bool> order-editable: true;
+    in-out property <string> order-error-customer: "";
+    in-out property <string> order-error-street: "";
+    in-out property <string> order-error-neighborhood: "";
+    in-out property <string> order-error-city: "";
+    in-out property <bool> order-quick-customer-open: false;
+    in-out property <string> quick-customer-name: "";
+    in-out property <string> quick-customer-phone: "";
+    in-out property <string> quick-customer-street: "";
+    in-out property <string> quick-customer-neighborhood: "";
+    in-out property <string> quick-customer-city: "";
+    in-out property <string> quick-customer-error: "";
     in-out property <[ItemRow]> order-items: [];
     in-out property <int> order-item-product-index: -1;
     in-out property <string> order-item-quantity: "1";
@@ -330,7 +372,11 @@ export component MainWindow inherits Window {
     callback search-orders();
     callback new-order();
     callback select-order(string);
+    callback search-order-customers();
+    callback select-order-customer(int);
+    callback save-quick-customer();
     callback save-order();
+    callback save-order-discount();
     callback add-order-item();
     callback remove-order-item(int);
     callback confirm-order();
@@ -416,6 +462,25 @@ export component MainWindow inherits Window {
 
                     Text { text: "Gestão Comercial"; font-size: 18px; font-weight: 700; color: #ffffff; }
                     Text { text: "Controle comercial"; font-size: 12px; color: Theme.sidebar-muted; }
+                    if root.is-multiuser : Rectangle {
+                        border-radius: 6px;
+                        border-width: root.server-offline ? 1px : 0px;
+                        border-color: Theme.danger;
+                        background: Theme.sidebar-hover;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            Text { text: root.current-user-label; font-size: 12px; font-weight: 600; color: #ffffff; overflow: elide; }
+                            Text { text: root.current-user-role; font-size: 11px; color: Theme.sidebar-text; }
+                            if root.sync-status != "" : Text {
+                                text: root.sync-status;
+                                font-size: 10px;
+                                font-weight: root.server-offline ? 700 : 400;
+                                color: root.server-offline ? #fca5a5 : Theme.sidebar-muted;
+                                overflow: elide;
+                            }
+                        }
+                    }
                     Rectangle { height: 14px; }
 
                     GroupLabel { text: "INÍCIO"; }
@@ -463,6 +528,50 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 24px;
                 spacing: 14px;
+
+                // Banner persistente de servidor offline (modo multi-usuário): desaparece automaticamente ao reconectar.
+                if root.is-multiuser && root.server-offline : Rectangle {
+                    min-height: 48px;
+                    vertical-stretch: 0;
+                    border-radius: 8px;
+                    border-width: 2px;
+                    border-color: Theme.danger;
+                    background: Theme.danger-soft;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "⚠";
+                            font-size: 18px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            color: Theme.text-danger;
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: "Servidor offline";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text-danger;
+                            }
+                            Text {
+                                text: root.server-offline-message;
+                                wrap: word-wrap;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text-danger;
+                            }
+                        }
+                    }
+                }
 
                 // Banner de mensagens: aparece no topo somente quando há texto, cresce com o conteúdo e pode ser fechado.
                 if root.message != "" : Rectangle {
@@ -671,127 +780,189 @@ export component MainWindow inherits Window {
                         spacing: 12px;
 
                         HorizontalLayout {
+                            spacing: 10px;
+                            vertical-stretch: 0;
                             LinkButton { text: "← Voltar para listagem"; clicked => { root.product-tab = 0; } }
                             Rectangle { horizontal-stretch: 1; }
+                            StatusBadge { text: root.product-id == "" ? "Novo produto" : "Editando produto"; }
                         }
 
-                        Card {
+                        ScrollView {
                             vertical-stretch: 1;
-                            ScrollView {
-                                VerticalLayout {
-                                    padding: 24px;
-                                    spacing: 14px;
+                            VerticalLayout {
+                                padding-right: 6px;
+                                padding-bottom: 12px;
+                                spacing: 14px;
 
-                                    SectionTitle { text: root.product-id == "" ? "Novo produto" : "Editar produto"; font-size: 18px; }
-
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Código (SKU)"; help: "Código curto que identifica o produto. Exemplo: CAD-01 para uma cadeira plástica. Use letras e números, sem espaços."; }
-                                            FormInput { text <=> root.product-sku; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 2;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Nome do produto"; help: "Nome que aparece nos pedidos e vendas. Exemplo: Cadeira plástica branca."; }
-                                            FormInput { text <=> root.product-name; }
-                                        }
-                                    }
+                                // Bloco 1: Identificação
+                                Card {
                                     VerticalLayout {
-                                        spacing: 6px;
-                                        HelpLabel { label: "Descrição"; help: "Detalhes opcionais, como cor, material ou medidas. Não aparece nos relatórios."; }
-                                        FormInput { text <=> root.product-description; }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Categoria"; help: "Grupo ao qual o produto pertence, para facilitar buscas e relatórios. Deixe em \"Sem categoria\" se não quiser agrupar."; }
-                                            FormChoice { model: root.category-options; current-index <=> root.product-category-index; }
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        BlockHeader {
+                                            icon: "1";
+                                            title: "Identificação do produto";
+                                            subtitle: "Código interno, nome comercial, categoria e descrição.";
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Unidade de medida"; help: "Como o produto é contado. Exemplos: un (unidade), cx (caixa), kg, m."; }
-                                            FormInput { text <=> root.product-unit; }
-                                        }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Preço de compra"; help: "Quanto você paga ao fornecedor por unidade. Usado para calcular seu lucro. Exemplo: 10,00."; }
-                                            FormInput { text <=> root.product-purchase; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Preço de venda"; help: "Valor cobrado do cliente por unidade. Exemplo: 25,00. Pode ser alterado no pedido, caso necessário."; }
-                                            FormInput { text <=> root.product-sale; }
-                                        }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        if root.product-id == "" : VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Estoque inicial (opcional)"; help: "Se você já tem unidades deste produto, informe aqui para criar automaticamente a entrada inicial no estoque. Deixe 0 se quiser lançar depois."; }
-                                            FormInput { text <=> root.product-initial-stock; }
-                                        }
-                                        if root.product-id != "" : VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Para alterar com histórico completo, use o botão Movimentar estoque."; }
-                                            HorizontalLayout {
-                                                spacing: 8px;
-                                                Rectangle {
-                                                    horizontal-stretch: 1;
-                                                    height: 36px;
-                                                    border-radius: 6px;
-                                                    border-width: 1px;
-                                                    border-color: Theme.border;
-                                                    background: Theme.surface-header;
-                                                    Text {
-                                                        x: 10px;
-                                                        width: parent.width - 20px;
-                                                        height: parent.height;
-                                                        vertical-alignment: center;
-                                                        overflow: elide;
-                                                        font-weight: 600;
-                                                        color: Theme.text;
-                                                        text: root.product-stock;
-                                                    }
-                                                }
-                                                ActionButton {
-                                                    text: "Movimentar estoque";
-                                                    clicked => { root.open-product-stock(root.product-id); }
-                                                }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                min-width: 150px;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Código (SKU) *"; help: "Código curto que identifica o produto. Exemplo: CAD-01. Use letras e números, sem espaços."; }
+                                                FormInput { placeholder-text: "Ex.: CAD-01"; text <=> root.product-sku; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 3;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Nome do produto *"; help: "Nome que aparece nos pedidos e vendas. Exemplo: Cadeira plástica branca."; }
+                                                FormInput { placeholder-text: "Ex.: Cadeira plástica branca"; text <=> root.product-name; }
                                             }
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Estoque mínimo"; help: "Quantidade abaixo da qual o produto aparece como estoque baixo, para você repor a tempo. Exemplo: 5."; }
-                                            FormInput { text <=> root.product-min-stock; }
-                                        }
-                                    }
 
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        ActionButton { text: "Salvar produto"; primary: true; clicked => { root.save-product(); } }
-                                        if root.product-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-product(); } }
-                                        if root.product-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.product-tab = 0; } }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        ActionButton {
-                                            text: "Ativar / desativar";
-                                            enabled: root.product-id != "";
-                                            clicked => { root.toggle-product(root.product-id); }
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Categoria"; help: "Grupo ao qual o produto pertence, para facilitar buscas e relatórios."; }
+                                                FormChoice { model: root.category-options; current-index <=> root.product-category-index; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                min-width: 140px;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Unidade de medida *"; help: "Como o produto é contado. Exemplos: un, cx, kg, m."; }
+                                                FormInput { placeholder-text: "Ex.: un, cx, kg"; text <=> root.product-unit; }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            spacing: 5px;
+                                            HelpLabel { label: "Descrição"; help: "Detalhes opcionais, como cor, material ou medidas."; }
+                                            FormTextArea {
+                                                placeholder-text: "Detalhes opcionais sobre o produto (cor, material, medidas)...";
+                                                text <=> root.product-description;
+                                            }
                                         }
                                     }
+                                }
+
+                                // Bloco 2: Preços
+                                Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        BlockHeader {
+                                            icon: "2";
+                                            title: "Preços";
+                                            subtitle: "Valores de custo e venda por unidade.";
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Preço de compra (R$) *"; help: "Quanto você paga ao fornecedor por unidade. Exemplo: 10,00."; }
+                                                FormInput { placeholder-text: "Ex.: 10,00"; text <=> root.product-purchase; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Preço de venda (R$) *"; help: "Valor cobrado do cliente por unidade. Exemplo: 25,00."; }
+                                                FormInput { placeholder-text: "Ex.: 25,00"; text <=> root.product-sale; }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Bloco 3: Estoque
+                                Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        BlockHeader {
+                                            icon: "3";
+                                            title: "Controle de estoque";
+                                            subtitle: root.product-id == ""
+                                                ? "Defina o saldo inicial (opcional) e o limite para alerta de reposição."
+                                                : "Acompanhe o saldo atual e ajuste o estoque mínimo de reposição.";
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            if root.product-id == "" : VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Estoque inicial (opcional)"; help: "Cria automaticamente a entrada inicial no estoque. Deixe 0 para lançar depois."; }
+                                                FormInput { placeholder-text: "Ex.: 0"; text <=> root.product-initial-stock; }
+                                            }
+                                            if root.product-id != "" : VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Para alterar com histórico, use Movimentar estoque."; }
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    Rectangle {
+                                                        horizontal-stretch: 1;
+                                                        height: 36px;
+                                                        border-radius: 6px;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border;
+                                                        background: Theme.surface-header;
+                                                        Text {
+                                                            x: 10px;
+                                                            width: parent.width - 20px;
+                                                            height: parent.height;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                            font-weight: 600;
+                                                            color: Theme.text;
+                                                            text: root.product-stock;
+                                                        }
+                                                    }
+                                                    ActionButton {
+                                                        text: "Movimentar estoque";
+                                                        clicked => { root.open-product-stock(root.product-id); }
+                                                    }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Estoque mínimo *"; help: "Abaixo desta quantidade o produto aparece como estoque baixo. Exemplo: 5."; }
+                                                FormInput { placeholder-text: "Ex.: 5"; text <=> root.product-min-stock; }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Rodapé padronizado
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    vertical-stretch: 0;
+
+                                    Text {
+                                        text: "Campos marcados com * são obrigatórios.";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+
+                                    if root.product-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-product(); } }
+                                    if root.product-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.product-tab = 0; } }
+                                    if root.product-id != "" : ActionButton {
+                                        text: "Ativar / desativar";
+                                        clicked => { root.toggle-product(root.product-id); }
+                                    }
+                                    ActionButton { text: "Salvar produto"; primary: true; clicked => { root.save-product(); } }
                                 }
                             }
                         }
@@ -851,19 +1022,26 @@ export component MainWindow inherits Window {
                             min-width: 280px;
                             VerticalLayout {
                                 padding: 18px;
-                                spacing: 8px;
-                                SectionTitle { text: root.category-id == "" ? "Nova categoria" : "Editar categoria"; }
-                                HelpLabel { label: "Nome"; help: "Nome do grupo. Exemplo: Mesas, Cadeiras, Decoração."; }
-                                FormInput { text <=> root.category-name; }
+                                spacing: 12px;
+                                BlockHeader {
+                                    icon: "1";
+                                    title: root.category-id == "" ? "Nova categoria" : "Editar categoria";
+                                    subtitle: "Agrupe produtos para facilitar buscas e relatórios.";
+                                }
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    HelpLabel { label: "Nome *"; help: "Nome do grupo. Exemplo: Mesas, Cadeiras, Decoração."; }
+                                    FormInput { placeholder-text: "Ex.: Mesas, Cadeiras, Decoração"; text <=> root.category-name; }
+                                }
                                 HorizontalLayout {
                                     spacing: 8px;
+                                    ActionButton { text: "Limpar"; clicked => { root.new-category(); } }
+                                    if root.category-id != "" : ActionButton {
+                                        text: "Ativar / desativar";
+                                        clicked => { root.toggle-category(root.category-id); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
                                     ActionButton { text: "Salvar"; primary: true; clicked => { root.save-category(); } }
-                                    ActionButton { text: "Limpar campos"; clicked => { root.new-category(); } }
-                                }
-                                ActionButton {
-                                    text: "Ativar / desativar";
-                                    enabled: root.category-id != "";
-                                    clicked => { root.toggle-category(root.category-id); }
                                 }
                                 Rectangle { vertical-stretch: 1; }
                             }
@@ -949,100 +1127,175 @@ export component MainWindow inherits Window {
                         spacing: 12px;
 
                         HorizontalLayout {
+                            spacing: 10px;
+                            vertical-stretch: 0;
                             LinkButton { text: "← Voltar para listagem"; clicked => { root.customer-tab = 0; } }
                             Rectangle { horizontal-stretch: 1; }
+                            StatusBadge { text: root.customer-id == "" ? "Novo cliente" : "Editando cliente"; }
                         }
 
-                        Card {
+                        ScrollView {
                             vertical-stretch: 1;
-                            ScrollView {
-                                VerticalLayout {
-                                    padding: 24px;
-                                    spacing: 14px;
+                            VerticalLayout {
+                                padding-right: 6px;
+                                padding-bottom: 12px;
+                                spacing: 14px;
 
-                                    SectionTitle { text: root.customer-id == "" ? "Novo cliente" : "Editar cliente"; font-size: 18px; }
+                                // Bloco 1: Identificação e contato
+                                Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
 
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 2;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Nome completo ou razão social"; help: "Nome da pessoa ou da empresa como deve aparecer nos pedidos. Exemplo: Ana Paula Lima ou Loja Central Ltda."; }
-                                            FormInput { text <=> root.customer-name; }
+                                        BlockHeader {
+                                            icon: "1";
+                                            title: "Dados do cliente";
+                                            subtitle: "Identificação e canais de contato. Informe pelo menos telefone ou WhatsApp.";
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Tipo de pessoa"; help: "Escolha Pessoa física para CPF e Pessoa jurídica para CNPJ. Isso define qual documento deve ser informado."; }
-                                            FormChoice {
-                                                model: ["Pessoa física", "Pessoa jurídica"];
-                                                current-index <=> root.customer-person-index;
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Nome completo ou razão social *"; help: "Nome da pessoa ou da empresa como deve aparecer nos pedidos."; }
+                                                FormInput { placeholder-text: "Ex.: Ana Paula Lima ou Loja Central Ltda"; text <=> root.customer-name; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                min-width: 240px;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Tipo de pessoa *"; help: "Define o formato do documento (CPF para pessoa física, CNPJ para jurídica)."; }
+                                                SegmentedToggle {
+                                                    option-a: "Pessoa física";
+                                                    option-b: "Pessoa jurídica";
+                                                    current-index <=> root.customer-person-index;
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel {
+                                                    label: root.customer-person-index == 0 ? "CPF (opcional)" : "CNPJ (opcional)";
+                                                    help: "Opcional. Só pode haver um cadastro por documento. Pode digitar somente números.";
+                                                }
+                                                FormInput {
+                                                    placeholder-text: root.customer-person-index == 0 ? "Ex.: 529.982.247-25" : "Ex.: 11.222.333/0001-81";
+                                                    text <=> root.customer-document;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Telefone *"; help: "Com DDD. É obrigatório informar telefone ou WhatsApp."; }
+                                                FormInput { placeholder-text: "Ex.: (85) 3333-4444"; text <=> root.customer-phone; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "WhatsApp *"; help: "Número com DDD para contato rápido. Pode ser igual ao telefone."; }
+                                                FormInput { placeholder-text: "Ex.: (85) 99999-8888"; text <=> root.customer-whatsapp; }
                                             }
                                         }
                                     }
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "CPF ou CNPJ"; help: "Opcional. Só pode haver um cadastro por documento. Exemplo: 529.982.247-25. Use somente números se preferir."; }
-                                            FormInput { text <=> root.customer-document; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Telefone"; help: "Com DDD. Exemplo: (85) 3333-4444. É preciso informar telefone ou WhatsApp."; }
-                                            FormInput { text <=> root.customer-phone; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "WhatsApp"; help: "Número com DDD usado para contato rápido. Exemplo: (85) 99999-8888. Pode ser igual ao telefone."; }
-                                            FormInput { text <=> root.customer-whatsapp; }
-                                        }
-                                    }
+                                }
 
-                                    SectionTitle { text: "Endereço"; font-size: 14px; }
-                                    HorizontalLayout {
-                                        spacing: 16px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 2;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Logradouro"; help: "Rua, avenida e número. Exemplo: Rua das Flores, 120. Usado como endereço padrão nas entregas."; }
-                                            FormInput { text <=> root.customer-street; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Bairro"; help: "Exemplo: Centro, Meireles."; }
-                                            FormInput { text <=> root.customer-neighborhood; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Cidade"; help: "Exemplo: Fortaleza. Se informar endereço, preencha logradouro, bairro e cidade juntos."; }
-                                            FormInput { text <=> root.customer-city; }
-                                        }
-                                    }
-
+                                // Bloco 2: Endereço padrão (opcional, mesmo padrão de Novo Pedido)
+                                Card {
                                     VerticalLayout {
-                                        spacing: 6px;
-                                        HelpLabel { label: "Observações"; help: "Informações internas, como preferências de horário ou instruções de acesso. O cliente não vê este campo."; }
-                                        FormInput { text <=> root.customer-notes; }
-                                    }
+                                        padding: 18px;
+                                        spacing: 12px;
 
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        ActionButton { text: "Salvar cliente"; primary: true; clicked => { root.save-customer(); } }
-                                        if root.customer-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-customer(); } }
-                                        if root.customer-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.customer-tab = 0; } }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        ActionButton {
-                                            text: "Ativar / desativar";
-                                            enabled: root.customer-id != "";
-                                            clicked => { root.toggle-customer(root.customer-id); }
+                                        BlockHeader {
+                                            icon: "2";
+                                            title: "Endereço padrão";
+                                            subtitle: "Opcional — preenchido automaticamente nos pedidos de entrega deste cliente.";
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 4;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Logradouro"; }
+                                                FormInput { placeholder-text: "Ex.: Rua das Flores"; text <=> root.customer-street; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                min-width: 110px;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Número"; }
+                                                FormInput { placeholder-text: "Ex.: 120"; text <=> root.customer-number; }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Bairro"; }
+                                                FormInput { placeholder-text: "Ex.: Centro"; text <=> root.customer-neighborhood; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Complemento"; }
+                                                FormInput { placeholder-text: "Ex.: Apto 202, Bloco B"; text <=> root.customer-complement; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Cidade"; }
+                                                FormInput { placeholder-text: "Ex.: Fortaleza"; text <=> root.customer-city; }
+                                            }
                                         }
                                     }
+                                }
+
+                                // Bloco 3: Observações
+                                Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 10px;
+
+                                        BlockHeader {
+                                            icon: "3";
+                                            title: "Observações";
+                                            subtitle: "Informações internas sobre preferências de horário ou instruções de acesso.";
+                                        }
+
+                                        FormTextArea {
+                                            placeholder-text: "Adicione observações importantes sobre este cliente...";
+                                            text <=> root.customer-notes;
+                                        }
+                                    }
+                                }
+
+                                // Rodapé padronizado
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    vertical-stretch: 0;
+
+                                    Text {
+                                        text: "Campos marcados com * são obrigatórios.";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+
+                                    if root.customer-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-customer(); } }
+                                    if root.customer-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.customer-tab = 0; } }
+                                    if root.customer-id != "" : ActionButton {
+                                        text: "Ativar / desativar";
+                                        clicked => { root.toggle-customer(root.customer-id); }
+                                    }
+                                    ActionButton { text: "Salvar cliente"; primary: true; clicked => { root.save-customer(); } }
                                 }
                             }
                         }
@@ -1135,46 +1388,370 @@ export component MainWindow inherits Window {
                         vertical-stretch: 1;
                         spacing: 12px;
 
+                        // Barra superior: retorno, indicador de etapas e situação do pedido
                         HorizontalLayout {
-                            LinkButton { text: "← Voltar para listagem"; clicked => { root.order-tab = 0; } }
+                            spacing: 10px;
+                            vertical-stretch: 0;
+
+                            LinkButton {
+                                text: "← Voltar para listagem";
+                                clicked => { root.order-tab = 0; }
+                            }
+
                             Rectangle { horizontal-stretch: 1; }
-                            Text {
-                                text: root.order-status;
-                                font-size: 13px;
-                                font-weight: 600;
-                                color: Theme.primary;
-                                vertical-alignment: center;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                vertical-stretch: 0;
+
+                                ChipButton {
+                                    text: "1. Dados do pedido";
+                                    active: root.order-step == 0;
+                                    clicked => { root.order-step = 0; }
+                                }
+                                Text {
+                                    text: "›";
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                ChipButton {
+                                    text: "2. Itens do pedido";
+                                    active: root.order-step == 1;
+                                    clicked => {
+                                        if root.order-id != "" {
+                                            root.order-step = 1;
+                                        } else {
+                                            root.save-order();
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { width: 8px; }
+
+                            VerticalLayout {
+                                alignment: center;
+                                StatusBadge { text: root.order-status; }
                             }
                         }
 
-                        Card {
+                        // ================= ETAPA 1: DADOS DO PEDIDO =================
+                        if root.order-step == 0 : ScrollView {
                             vertical-stretch: 1;
-                            ScrollView {
-                                VerticalLayout {
-                                    padding: 24px;
-                                    spacing: 16px;
 
-                                    SectionTitle { text: root.order-id == "" ? "Novo pedido" : "Pedido"; font-size: 18px; }
+                            VerticalLayout {
+                                padding-right: 6px;
+                                padding-bottom: 12px;
+                                spacing: 14px;
 
-                                    // ---- Etapa 1: dados principais ----
+                                // ---------- Bloco 1: Dados do pedido ----------
+                                Card {
                                     VerticalLayout {
+                                        padding: 18px;
                                         spacing: 14px;
-                                        HorizontalLayout {
-                                            spacing: 16px;
+
+                                        BlockHeader {
+                                            icon: "1";
+                                            title: "Dados do pedido";
+                                            subtitle: "Selecione o cliente, a origem do pedido e como o cliente vai receber.";
+                                        }
+
+                                        // Campo Cliente em destaque (primeiro dado obrigatório)
+                                        Rectangle {
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: root.order-error-customer != "" ? Theme.danger : Theme.primary;
+                                            background: root.order-error-customer != "" ? Theme.danger-soft : Theme.primary-soft;
+
                                             VerticalLayout {
-                                                horizontal-stretch: 2;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Cliente"; help: "Selecione um cliente já cadastrado. Para cadastrar um novo, use a tela Clientes e volte aqui."; }
-                                                FormChoice {
-                                                    model: root.customer-options;
-                                                    current-index <=> root.order-customer-index;
-                                                    enabled: root.order-id == "" && root.order-editable;
+                                                padding: 12px;
+                                                spacing: 8px;
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    vertical-stretch: 0;
+
+                                                    Text {
+                                                        text: "Cliente *";
+                                                        font-size: 13px;
+                                                        font-weight: 700;
+                                                        color: Theme.text;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Text {
+                                                        text: "(pesquise por nome ou telefone)";
+                                                        font-size: 12px;
+                                                        color: Theme.text-muted;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Rectangle { horizontal-stretch: 1; }
+
+                                                    if root.order-id == "" && root.order-editable : ChipButton {
+                                                        text: root.order-quick-customer-open ? "Fechar cadastro" : "+ Novo cliente";
+                                                        active: root.order-quick-customer-open;
+                                                        clicked => {
+                                                            root.order-quick-customer-open = !root.order-quick-customer-open;
+                                                            root.quick-customer-error = "";
+                                                        }
+                                                    }
+                                                }
+
+                                                // Cliente já selecionado (visual compacto)
+                                                if root.order-customer-index >= 0 && !root.order-customer-picker-open : Rectangle {
+                                                    height: 40px;
+                                                    border-radius: 6px;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    background: Theme.surface;
+
+                                                    HorizontalLayout {
+                                                        padding-left: 12px;
+                                                        padding-right: 8px;
+                                                        spacing: 10px;
+
+                                                        Text {
+                                                            text: root.order-customer-name;
+                                                            font-size: 14px;
+                                                            font-weight: 600;
+                                                            color: Theme.text;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                        if root.order-customer-phone != "" : Text {
+                                                            text: "•  " + root.order-customer-phone;
+                                                            font-size: 13px;
+                                                            color: Theme.text-muted;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        Rectangle { horizontal-stretch: 1; }
+
+                                                        if root.order-id == "" && root.order-editable : LinkButton {
+                                                            text: "Trocar cliente";
+                                                            clicked => {
+                                                                root.order-customer-picker-open = true;
+                                                                root.order-customer-search = "";
+                                                                root.search-order-customers();
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Busca de clientes por nome ou telefone
+                                                if (root.order-customer-index < 0 || root.order-customer-picker-open) && root.order-id == "" && root.order-editable : VerticalLayout {
+                                                    spacing: 6px;
+
+                                                    HorizontalLayout {
+                                                        spacing: 8px;
+                                                        FormInput {
+                                                            horizontal-stretch: 1;
+                                                            placeholder-text: "Digite o nome ou telefone do cliente...";
+                                                            text <=> root.order-customer-search;
+                                                            edited => {
+                                                                root.order-customer-picker-open = true;
+                                                                root.order-error-customer = "";
+                                                                root.search-order-customers();
+                                                            }
+                                                        }
+                                                        if root.order-customer-index >= 0 : ActionButton {
+                                                            text: "Manter atual";
+                                                            clicked => { root.order-customer-picker-open = false; }
+                                                        }
+                                                    }
+
+                                                    // Lista de resultados filtrados
+                                                    Rectangle {
+                                                        border-radius: 6px;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border;
+                                                        background: Theme.surface;
+                                                        height: root.order-customer-matches.length == 0
+                                                            ? 44px
+                                                            : min(156px, root.order-customer-matches.length * 38px + 8px);
+
+                                                        ScrollView {
+                                                            width: parent.width;
+                                                            height: parent.height;
+
+                                                            VerticalLayout {
+                                                                padding: 4px;
+                                                                spacing: 2px;
+
+                                                                for opt in root.order-customer-matches : ListRow {
+                                                                    height: 36px;
+                                                                    selected: opt.index == root.order-customer-index;
+                                                                    clicked => {
+                                                                        root.select-order-customer(opt.index);
+                                                                    }
+
+                                                                    HorizontalLayout {
+                                                                        width: parent.width;
+                                                                        height: parent.height;
+                                                                        padding-left: 10px;
+                                                                        padding-right: 10px;
+                                                                        spacing: 10px;
+
+                                                                        Text {
+                                                                            text: opt.name;
+                                                                            font-size: 13px;
+                                                                            font-weight: 600;
+                                                                            color: Theme.text;
+                                                                            vertical-alignment: center;
+                                                                            overflow: elide;
+                                                                            horizontal-stretch: 2;
+                                                                        }
+                                                                        Text {
+                                                                            text: opt.phone;
+                                                                            font-size: 12px;
+                                                                            color: Theme.text-muted;
+                                                                            vertical-alignment: center;
+                                                                            horizontal-stretch: 1;
+                                                                        }
+                                                                        if opt.address-hint != "" : Text {
+                                                                            text: opt.address-hint;
+                                                                            font-size: 12px;
+                                                                            color: Theme.text-muted;
+                                                                            vertical-alignment: center;
+                                                                            horizontal-alignment: right;
+                                                                            overflow: elide;
+                                                                            horizontal-stretch: 1;
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                if root.order-customer-matches.length == 0 : Text {
+                                                                    height: 34px;
+                                                                    text: "Nenhum cliente encontrado. Clique em \"+ Novo cliente\" acima para cadastrar.";
+                                                                    font-size: 12px;
+                                                                    color: Theme.text-muted;
+                                                                    horizontal-alignment: center;
+                                                                    vertical-alignment: center;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                if root.order-error-customer != "" : FieldError {
+                                                    text: root.order-error-customer;
+                                                }
+
+                                                // Cadastro rápido de cliente sem perder os dados do pedido
+                                                if root.order-quick-customer-open && root.order-id == "" && root.order-editable : Card {
+                                                    border-color: Theme.primary;
+                                                    VerticalLayout {
+                                                        padding: 14px;
+                                                        spacing: 10px;
+
+                                                        HorizontalLayout {
+                                                            spacing: 8px;
+                                                            Text {
+                                                                text: "Cadastro rápido de cliente";
+                                                                font-size: 14px;
+                                                                font-weight: 700;
+                                                                color: Theme.text;
+                                                                vertical-alignment: center;
+                                                            }
+                                                            Text {
+                                                                text: "— os dados já preenchidos no pedido serão preservados";
+                                                                font-size: 12px;
+                                                                color: Theme.text-muted;
+                                                                vertical-alignment: center;
+                                                            }
+                                                            Rectangle { horizontal-stretch: 1; }
+                                                        }
+
+                                                        HorizontalLayout {
+                                                            spacing: 12px;
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 2;
+                                                                spacing: 4px;
+                                                                FieldLabel { text: "Nome *"; }
+                                                                FormInput {
+                                                                    placeholder-text: "Nome completo ou razão social";
+                                                                    text <=> root.quick-customer-name;
+                                                                    edited => { root.quick-customer-error = ""; }
+                                                                }
+                                                            }
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 1;
+                                                                spacing: 4px;
+                                                                FieldLabel { text: "Telefone / WhatsApp *"; }
+                                                                FormInput {
+                                                                    placeholder-text: "(85) 99999-9999";
+                                                                    text <=> root.quick-customer-phone;
+                                                                    edited => { root.quick-customer-error = ""; }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        HorizontalLayout {
+                                                            spacing: 12px;
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 2;
+                                                                spacing: 4px;
+                                                                FieldLabel { text: "Logradouro (opcional)"; }
+                                                                FormInput {
+                                                                    placeholder-text: "Ex.: Rua das Flores, 123";
+                                                                    text <=> root.quick-customer-street;
+                                                                }
+                                                            }
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 1;
+                                                                spacing: 4px;
+                                                                FieldLabel { text: "Bairro"; }
+                                                                FormInput {
+                                                                    placeholder-text: "Ex.: Centro";
+                                                                    text <=> root.quick-customer-neighborhood;
+                                                                }
+                                                            }
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 1;
+                                                                spacing: 4px;
+                                                                FieldLabel { text: "Cidade"; }
+                                                                FormInput {
+                                                                    placeholder-text: "Ex.: Fortaleza";
+                                                                    text <=> root.quick-customer-city;
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if root.quick-customer-error != "" : FieldError {
+                                                            text: root.quick-customer-error;
+                                                        }
+
+                                                        HorizontalLayout {
+                                                            spacing: 8px;
+                                                            ActionButton {
+                                                                text: "Salvar e selecionar";
+                                                                primary: true;
+                                                                clicked => { root.save-quick-customer(); }
+                                                            }
+                                                            ActionButton {
+                                                                text: "Cancelar";
+                                                                clicked => {
+                                                                    root.order-quick-customer-open = false;
+                                                                    root.quick-customer-error = "";
+                                                                }
+                                                            }
+                                                            Rectangle { horizontal-stretch: 1; }
+                                                        }
+                                                    }
                                                 }
                                             }
+                                        }
+
+                                        // Origem do pedido + Forma de recebimento (lado a lado em telas largas, empilhado em telas compactas)
+                                        if root.width >= 1060px : HorizontalLayout {
+                                            spacing: 16px;
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 6px;
-                                                HelpLabel { label: "Origem do pedido"; help: "De onde veio o pedido: WhatsApp, presencial (no balcão) ou outro canal. Ajuda a medir de onde vêm suas vendas."; }
+                                                HelpLabel {
+                                                    label: "Origem do pedido *";
+                                                    help: "Canal por onde o pedido chegou: WhatsApp, presencial (balcão) ou outro.";
+                                                }
                                                 FormChoice {
                                                     model: ["WhatsApp", "Presencial", "Outro"];
                                                     current-index <=> root.order-origin-index;
@@ -1184,192 +1761,417 @@ export component MainWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 6px;
-                                                HelpLabel { label: "Como o cliente recebe"; help: "Entrega: levamos até o endereço do cliente. Retirada: o cliente vem buscar no local."; }
-                                                FormChoice {
-                                                    model: ["Entrega", "Retirada"];
+                                                HelpLabel {
+                                                    label: "Forma de recebimento *";
+                                                    help: "Entrega: enviamos no endereço abaixo. Retirada: cliente busca no local.";
+                                                }
+                                                SegmentedToggle {
+                                                    option-a: "Entrega";
+                                                    option-b: "Retirada";
                                                     current-index <=> root.order-mode-index;
                                                     enabled: root.order-editable;
+                                                    changed(idx) => {
+                                                        if idx == 1 {
+                                                            root.order-error-street = "";
+                                                            root.order-error-neighborhood = "";
+                                                            root.order-error-city = "";
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
 
-                                        // Endereço só aparece quando há entrega.
-                                        if root.order-mode-index == 0 : VerticalLayout {
-                                            spacing: 14px;
-                                            SectionTitle { text: "Endereço de entrega"; font-size: 14px; }
-                                            HorizontalLayout {
-                                                spacing: 16px;
-                                                VerticalLayout {
-                                                    horizontal-stretch: 2;
-                                                    spacing: 6px;
-                                                    HelpLabel { label: "Logradouro"; help: "Rua, avenida e número onde a entrega será feita. Se deixar em branco, usamos o endereço do cadastro do cliente."; }
-                                                    FormInput { text <=> root.order-street; enabled: root.order-editable; }
-                                                }
-                                                VerticalLayout {
-                                                    horizontal-stretch: 1;
-                                                    spacing: 6px;
-                                                    HelpLabel { label: "Bairro"; help: "Bairro do endereço de entrega. Exemplo: Meireles."; }
-                                                    FormInput { text <=> root.order-neighborhood; enabled: root.order-editable; }
-                                                }
-                                                VerticalLayout {
-                                                    horizontal-stretch: 1;
-                                                    spacing: 6px;
-                                                    HelpLabel { label: "Cidade"; help: "Cidade do endereço de entrega. Exemplo: Fortaleza."; }
-                                                    FormInput { text <=> root.order-city; enabled: root.order-editable; }
-                                                }
-                                            }
-                                        }
-
-                                        VerticalLayout {
-                                            spacing: 6px;
-                                            HelpLabel { label: "Observações"; help: "Combinados com o cliente, como horário ou forma de pagamento. Exemplo: Entregar após as 14h."; }
-                                            FormInput { text <=> root.order-notes; enabled: root.order-editable; }
-                                        }
-
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            ActionButton {
-                                                text: root.order-id == "" ? "Continuar para itens" : "Salvar cabeçalho";
-                                                primary: true;
-                                                enabled: root.order-editable;
-                                                clicked => { root.save-order(); }
-                                            }
-                                            Rectangle { horizontal-stretch: 1; }
-                                        }
-                                    }
-
-                                    // ---- Etapa 2: itens (só após o cabeçalho ser salvo) ----
-                                    if root.order-id != "" : VerticalLayout {
-                                        spacing: 14px;
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Itens do pedido"; font-size: 14px; }
-
-                                        if root.order-items.length == 0 : Text {
-                                            text: "Nenhum item incluído ainda. Escolha um produto abaixo.";
-                                            color: Theme.text-muted;
-                                            font-size: 13px;
-                                        }
-
-                                        for item in root.order-items : HorizontalLayout {
-                                            spacing: 10px;
-                                            Text { text: item.product; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                                            Text { text: item.quantity + " x " + item.unit-price; vertical-alignment: center; color: Theme.text; }
-                                            Text { text: "desc. " + item.discount; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
-                                            Text { text: item.total; font-weight: 600; vertical-alignment: center; color: Theme.text; }
-                                            ActionButton {
-                                                text: "Remover";
-                                                danger: true;
-                                                enabled: root.order-editable;
-                                                clicked => { root.remove-order-item(item.index); }
-                                            }
-                                        }
-
-                                        HorizontalLayout {
-                                            spacing: 16px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 3;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Produto"; help: "Escolha um produto cadastrado. O preço de venda é preenchido automaticamente."; }
-                                                FormChoice {
-                                                    model: root.product-options;
-                                                    current-index <=> root.order-item-product-index;
-                                                    enabled: root.order-editable;
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Quantidade"; help: "Quantas unidades o cliente está levando. Exemplo: 2."; }
-                                                FormInput { text <=> root.order-item-quantity; enabled: root.order-editable; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Preço unitário"; help: "Deixe em branco para usar o preço de venda do cadastro. Preencha só se o valor for negociado."; }
-                                                FormInput { text <=> root.order-item-price; enabled: root.order-editable; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Desconto do item"; help: "Desconto em reais só para este item. Exemplo: 5,00. Deixe 0,00 se não houver."; }
-                                                FormInput { text <=> root.order-item-discount; enabled: root.order-editable; }
-                                            }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            ActionButton {
-                                                text: "Adicionar item";
-                                                primary: true;
-                                                enabled: root.order-editable;
-                                                clicked => { root.add-order-item(); }
-                                            }
-                                            Rectangle { horizontal-stretch: 1; }
-                                        }
-
-                                        if root.order-items.length > 0 && root.order-editable : HorizontalLayout {
+                                        if root.width < 1060px : VerticalLayout {
                                             spacing: 12px;
                                             VerticalLayout {
-                                                width: 220px;
                                                 spacing: 6px;
-                                                HelpLabel { label: "Desconto geral no pedido"; help: "Desconto em reais aplicado sobre o total dos itens. Exemplo: 10,00. Clique em Aplicar desconto para atualizar o total."; }
-                                                FormInput { text <=> root.order-discount; enabled: root.order-editable; }
+                                                HelpLabel {
+                                                    label: "Origem do pedido *";
+                                                    help: "Canal por onde o pedido chegou: WhatsApp, presencial (balcão) ou outro.";
+                                                }
+                                                FormChoice {
+                                                    model: ["WhatsApp", "Presencial", "Outro"];
+                                                    current-index <=> root.order-origin-index;
+                                                    enabled: root.order-editable;
+                                                }
                                             }
                                             VerticalLayout {
                                                 spacing: 6px;
-                                                Rectangle { height: 18px; }
-                                                ActionButton {
-                                                    text: "Aplicar desconto";
+                                                HelpLabel {
+                                                    label: "Forma de recebimento *";
+                                                    help: "Entrega: enviamos no endereço abaixo. Retirada: cliente busca no local.";
+                                                }
+                                                SegmentedToggle {
+                                                    option-a: "Entrega";
+                                                    option-b: "Retirada";
+                                                    current-index <=> root.order-mode-index;
                                                     enabled: root.order-editable;
-                                                    clicked => { root.save-order(); }
+                                                    changed(idx) => {
+                                                        if idx == 1 {
+                                                            root.order-error-street = "";
+                                                            root.order-error-neighborhood = "";
+                                                            root.order-error-city = "";
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                    }
+                                }
+
+                                // ---------- Bloco 2: Endereço de entrega (visível apenas quando Entrega) ----------
+                                if root.order-mode-index == 0 : Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        BlockHeader {
+                                            icon: "2";
+                                            title: "Endereço de entrega";
+                                            subtitle: root.order-customer-has-address
+                                                ? "Preenchido com o cadastro do cliente. Edições aqui valem somente para este pedido."
+                                                : "Informe o endereço onde o pedido será entregue. Não altera o cadastro do cliente.";
                                         }
 
-                                        Rectangle {
-                                            min-height: 52px;
-                                            border-radius: 8px;
-                                            background: Theme.surface-header;
-                                            Text {
-                                                x: 14px;
-                                                width: parent.width - 28px;
-                                                height: parent.height;
-                                                vertical-alignment: center;
-                                                wrap: word-wrap;
-                                                font-size: 14px;
-                                                color: Theme.text;
-                                                text: root.order-totals;
+                                        // Linha 1: Logradouro + Número
+                                        if root.width >= 1060px : HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 4;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Logradouro *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Rua das Flores";
+                                                    text <=> root.order-street;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-street = ""; }
+                                                }
+                                                if root.order-error-street != "" : FieldError { text: root.order-error-street; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                min-width: 110px;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Número"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: 123";
+                                                    text <=> root.order-number;
+                                                    enabled: root.order-editable;
+                                                }
                                             }
                                         }
 
-                                        if !root.order-editable : NoticeBox {
-                                            text: "Este pedido está com situação \"" + root.order-status + "\" e não pode mais ser editado.";
-                                        }
-
-                                        if root.order-editable : HorizontalLayout {
+                                        if root.width < 1060px : VerticalLayout {
                                             spacing: 10px;
-                                            ActionButton {
-                                                text: "Confirmar pedido e gerar venda";
-                                                primary: true;
-                                                enabled: root.order-items.length > 0;
-                                                clicked => { root.confirm-order(); }
+                                            VerticalLayout {
+                                                spacing: 5px;
+                                                FieldLabel { text: "Logradouro *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Rua das Flores";
+                                                    text <=> root.order-street;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-street = ""; }
+                                                }
+                                                if root.order-error-street != "" : FieldError { text: root.order-error-street; }
                                             }
-                                            ConfirmDangerButton {
-                                                label: "Cancelar pedido";
-                                                prompt: "Cancelar este pedido?";
-                                                confirm-label: "Sim, cancelar";
-                                                confirming <=> root.confirm-cancel-order;
-                                                confirmed => { root.cancel-order(); }
+                                            VerticalLayout {
+                                                spacing: 5px;
+                                                FieldLabel { text: "Número"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: 123";
+                                                    text <=> root.order-number;
+                                                    enabled: root.order-editable;
+                                                }
                                             }
-                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+
+                                        // Linha 2: Bairro + Complemento + Cidade
+                                        if root.width >= 1060px : HorizontalLayout {
+                                            spacing: 14px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Bairro *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Centro";
+                                                    text <=> root.order-neighborhood;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-neighborhood = ""; }
+                                                }
+                                                if root.order-error-neighborhood != "" : FieldError { text: root.order-error-neighborhood; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Complemento"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Apto 202, Bloco B";
+                                                    text <=> root.order-complement;
+                                                    enabled: root.order-editable;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                FieldLabel { text: "Cidade *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Fortaleza";
+                                                    text <=> root.order-city;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-city = ""; }
+                                                }
+                                                if root.order-error-city != "" : FieldError { text: root.order-error-city; }
+                                            }
+                                        }
+
+                                        if root.width < 1060px : VerticalLayout {
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                spacing: 5px;
+                                                FieldLabel { text: "Bairro *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Centro";
+                                                    text <=> root.order-neighborhood;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-neighborhood = ""; }
+                                                }
+                                                if root.order-error-neighborhood != "" : FieldError { text: root.order-error-neighborhood; }
+                                            }
+                                            VerticalLayout {
+                                                spacing: 5px;
+                                                FieldLabel { text: "Complemento"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Apto 202, Bloco B";
+                                                    text <=> root.order-complement;
+                                                    enabled: root.order-editable;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                spacing: 5px;
+                                                FieldLabel { text: "Cidade *"; }
+                                                FormInput {
+                                                    placeholder-text: "Ex.: Fortaleza";
+                                                    text <=> root.order-city;
+                                                    enabled: root.order-editable;
+                                                    edited => { root.order-error-city = ""; }
+                                                }
+                                                if root.order-error-city != "" : FieldError { text: root.order-error-city; }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // ---------- Bloco 3: Observações ----------
+                                Card {
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 10px;
+
+                                        BlockHeader {
+                                            icon: root.order-mode-index == 0 ? "3" : "2";
+                                            title: "Observações";
+                                            subtitle: "Opcional — combinados, horário de entrega ou instruções especiais.";
+                                        }
+
+                                        FormTextArea {
+                                            text <=> root.order-notes;
+                                            placeholder-text: "Adicione informações importantes sobre este pedido...";
+                                            enabled: root.order-editable;
+                                        }
+                                    }
+                                }
+
+                                // ---------- Rodapé: botão de continuidade ----------
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    vertical-stretch: 0;
+
+                                    Text {
+                                        text: "Campos marcados com * são obrigatórios.";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Rectangle { horizontal-stretch: 1; }
+
+                                    if root.order-editable : ActionButton {
+                                        text: "Continuar para itens  →";
+                                        primary: true;
+                                        clicked => { root.save-order(); }
+                                    }
+                                    if !root.order-editable && root.order-id != "" : ActionButton {
+                                        text: "Ver itens do pedido  →";
+                                        primary: true;
+                                        clicked => { root.order-step = 1; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ================= ETAPA 2: ITENS DO PEDIDO =================
+                        if root.order-step == 1 && root.order-id != "" : Card {
+                            vertical-stretch: 1;
+                            ScrollView {
+                                VerticalLayout {
+                                    padding: 20px;
+                                    spacing: 14px;
+
+                                    // Resumo compacto do cabeçalho com retorno rápido para etapa 1
+                                    Rectangle {
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        background: Theme.surface-header;
+
+                                        HorizontalLayout {
+                                            padding: 12px;
+                                            spacing: 12px;
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: root.order-customer-name != "" ? root.order-customer-name : "Cliente selecionado";
+                                                    font-size: 14px;
+                                                    font-weight: 700;
+                                                    color: Theme.text;
+                                                }
+                                                Text {
+                                                    text: (root.order-mode-index == 0 ? "Entrega" : "Retirada")
+                                                        + (root.order-mode-index == 0 && root.order-city != "" ? " • " + root.order-neighborhood + ", " + root.order-city : "");
+                                                    font-size: 12px;
+                                                    color: Theme.text-muted;
+                                                }
+                                            }
+
+                                            LinkButton {
+                                                text: "← Editar dados do pedido";
+                                                clicked => { root.order-step = 0; }
+                                            }
                                         }
                                     }
 
-                                    if root.order-id == "" : Text {
-                                        text: "Preencha os dados acima e clique em \"Continuar para itens\" para adicionar os produtos.";
-                                        font-size: 13px;
+                                    SectionTitle { text: "Itens do pedido"; font-size: 15px; }
+
+                                    if root.order-items.length == 0 : Text {
+                                        text: "Nenhum item incluído ainda. Escolha um produto abaixo.";
                                         color: Theme.text-muted;
-                                        wrap: word-wrap;
+                                        font-size: 13px;
+                                    }
+
+                                    for item in root.order-items : HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: item.product; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                                        Text { text: item.quantity + " x " + item.unit-price; vertical-alignment: center; color: Theme.text; }
+                                        Text { text: "desc. " + item.discount; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
+                                        Text { text: item.total; font-weight: 600; vertical-alignment: center; color: Theme.text; }
+                                        ActionButton {
+                                            text: "Remover";
+                                            danger: true;
+                                            enabled: root.order-editable;
+                                            clicked => { root.remove-order-item(item.index); }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 3;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Produto"; help: "Escolha um produto cadastrado. O preço de venda é preenchido automaticamente."; }
+                                            FormChoice {
+                                                model: root.product-options;
+                                                current-index <=> root.order-item-product-index;
+                                                enabled: root.order-editable;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Quantidade"; help: "Quantas unidades o cliente está levando. Exemplo: 2."; }
+                                            FormInput { text <=> root.order-item-quantity; enabled: root.order-editable; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Preço unitário"; help: "Deixe em branco para usar o preço de venda do cadastro. Preencha só se o valor for negociado."; }
+                                            FormInput { text <=> root.order-item-price; enabled: root.order-editable; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Desconto do item"; help: "Desconto em reais só para este item. Exemplo: 5,00. Deixe 0,00 se não houver."; }
+                                            FormInput { text <=> root.order-item-discount; enabled: root.order-editable; }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        ActionButton {
+                                            text: "Adicionar item";
+                                            primary: true;
+                                            enabled: root.order-editable;
+                                            clicked => { root.add-order-item(); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+
+                                    if root.order-items.length > 0 && root.order-editable : HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            width: 220px;
+                                            spacing: 6px;
+                                            HelpLabel { label: "Desconto geral no pedido"; help: "Desconto em reais aplicado sobre o total dos itens. Exemplo: 10,00. Clique em Aplicar desconto para atualizar o total."; }
+                                            FormInput { text <=> root.order-discount; enabled: root.order-editable; }
+                                        }
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            Rectangle { height: 18px; }
+                                            ActionButton {
+                                                text: "Aplicar desconto";
+                                                enabled: root.order-editable;
+                                                clicked => { root.save-order-discount(); }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+
+                                    Rectangle {
+                                        min-height: 52px;
+                                        border-radius: 8px;
+                                        background: Theme.surface-header;
+                                        Text {
+                                            x: 14px;
+                                            width: parent.width - 28px;
+                                            height: parent.height;
+                                            vertical-alignment: center;
+                                            wrap: word-wrap;
+                                            font-size: 14px;
+                                            color: Theme.text;
+                                            text: root.order-totals;
+                                        }
+                                    }
+
+                                    if !root.order-editable : NoticeBox {
+                                        text: "Este pedido está com situação \"" + root.order-status + "\" e não pode mais ser editado.";
+                                    }
+
+                                    if root.order-editable : HorizontalLayout {
+                                        spacing: 10px;
+                                        ActionButton {
+                                            text: "Confirmar pedido e gerar venda";
+                                            primary: true;
+                                            enabled: root.order-items.length > 0;
+                                            clicked => { root.confirm-order(); }
+                                        }
+                                        ConfirmDangerButton {
+                                            label: "Cancelar pedido";
+                                            prompt: "Cancelar este pedido?";
+                                            confirm-label: "Sim, cancelar";
+                                            confirming <=> root.confirm-cancel-order;
+                                            confirmed => { root.cancel-order(); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
                                     }
                                 }
                             }
@@ -1831,55 +2633,113 @@ export component MainWindow inherits Window {
 
                         Card {
                             horizontal-stretch: 2;
-                            min-width: 300px;
+                            min-width: 320px;
                             ScrollView {
                                 VerticalLayout {
                                     padding: 18px;
-                                    spacing: 8px;
-                                    SectionTitle { text: root.rental-item-id == "" ? "Novo item de locação" : "Editar item de locação"; }
-                                    HelpLabel { label: "Nome"; help: "Nome do item como aparece nas locações. Exemplo: Mesa redonda 1,20 m."; }
-                                    FormInput { text <=> root.rental-item-name; }
-                                    HelpLabel { label: "Categoria"; help: "Grupo do item. Exemplo: Mobiliário, Decoração."; }
-                                    FormInput { text <=> root.rental-item-category; }
-                                    HelpLabel { label: "Descrição"; help: "Detalhes opcionais do item, como cor e material."; }
-                                    FormInput { text <=> root.rental-item-description; }
-                                    HelpLabel { label: "Valor da locação por unidade"; help: "Quanto custa alugar uma unidade por período. Exemplo: 5,00."; }
-                                    FormInput { text <=> root.rental-item-price; }
-                                    HelpLabel { label: "Quantidade total"; help: "Quantas unidades você possui para alugar. Só pode ser definida no cadastro; depois use Estoque de locação."; }
-                                    FormInput { text <=> root.rental-item-initial; enabled: root.rental-item-id == ""; }
-                                    HelpLabel { label: "Observações"; help: "Informações internas sobre o item."; }
-                                    FormInput { text <=> root.rental-item-notes; }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        ActionButton { text: "Salvar item"; primary: true; clicked => { root.save-rental-item(); } }
-                                        ActionButton { text: "Limpar campos"; clicked => { root.new-rental-item(); } }
-                                    }
-                                    ActionButton {
-                                        text: "Ativar / desativar";
-                                        enabled: root.rental-item-id != "";
-                                        clicked => { root.toggle-rental-item(root.rental-item-id); }
+                                    spacing: 12px;
+
+                                    BlockHeader {
+                                        icon: "1";
+                                        title: root.rental-item-id == "" ? "Novo item de locação" : "Editar item de locação";
+                                        subtitle: "Dados comerciais e quantidade disponível para aluguel.";
                                     }
 
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    SectionTitle { text: "Estoque de locação"; font-size: 13px; }
-                                    HelpLabel { label: "Quantidade"; help: "Unidades a acrescentar (compra) ou dar baixa (perda, quebra). Exemplo: 4."; }
-                                    FormInput { text <=> root.rental-item-units; enabled: root.rental-item-id != ""; }
-                                    HelpLabel { label: "Motivo"; help: "Obrigatório. Exemplo: compra nova, cadeira quebrada na festa."; }
-                                    FormInput { text <=> root.rental-item-reason; enabled: root.rental-item-id != ""; }
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Nome do item *"; help: "Nome do item como aparece nas locações. Exemplo: Mesa redonda 1,20 m."; }
+                                        FormInput { placeholder-text: "Ex.: Mesa redonda 1,20 m"; text <=> root.rental-item-name; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Categoria"; help: "Grupo do item. Exemplo: Mobiliário, Decoração."; }
+                                            FormInput { placeholder-text: "Ex.: Mobiliário"; text <=> root.rental-item-category; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Valor unitário (R$) *"; help: "Valor da locação por unidade e período. Exemplo: 5,00."; }
+                                            FormInput { placeholder-text: "Ex.: 5,00"; text <=> root.rental-item-price; }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 2;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Descrição"; help: "Detalhes opcionais do item, como cor e material."; }
+                                            FormInput { placeholder-text: "Ex.: Branca, dobrável"; text <=> root.rental-item-description; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Quantidade total *"; help: "Definida no cadastro; depois ajuste em Estoque de locação."; }
+                                            FormInput { placeholder-text: "Ex.: 50"; text <=> root.rental-item-initial; enabled: root.rental-item-id == ""; }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Observações"; help: "Informações internas sobre o item."; }
+                                        FormTextArea {
+                                            placeholder-text: "Adicione informações importantes sobre este item...";
+                                            text <=> root.rental-item-notes;
+                                        }
+                                    }
+
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        ActionButton {
-                                            text: "Adicionar unidades";
-                                            enabled: root.rental-item-id != "";
-                                            clicked => { root.add-rental-units(); }
+                                        ActionButton { text: "Limpar"; clicked => { root.new-rental-item(); } }
+                                        if root.rental-item-id != "" : ActionButton {
+                                            text: "Ativar / desativar";
+                                            clicked => { root.toggle-rental-item(root.rental-item-id); }
                                         }
-                                        ConfirmDangerButton {
-                                            label: "Dar baixa";
-                                            prompt: "Confirmar baixa?";
-                                            confirm-label: "Sim";
-                                            enabled: root.rental-item-id != "";
-                                            confirming <=> root.confirm-writeoff-rental-item;
-                                            confirmed => { root.write-off-rental-units(); }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        ActionButton { text: "Salvar item"; primary: true; clicked => { root.save-rental-item(); } }
+                                    }
+
+                                    if root.rental-item-id != "" : VerticalLayout {
+                                        spacing: 10px;
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        BlockHeader {
+                                            icon: "2";
+                                            title: "Estoque de locação";
+                                            subtitle: "Acrescente novas unidades compradas ou dê baixa por perda/quebra.";
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Quantidade *"; help: "Unidades a acrescentar ou dar baixa. Exemplo: 4."; }
+                                                FormInput { placeholder-text: "Ex.: 4"; text <=> root.rental-item-units; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                spacing: 5px;
+                                                HelpLabel { label: "Motivo *"; help: "Obrigatório. Exemplo: compra nova, cadeira quebrada na festa."; }
+                                                FormInput { placeholder-text: "Ex.: Compra nova ou quebra"; text <=> root.rental-item-reason; }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                text: "Adicionar unidades";
+                                                clicked => { root.add-rental-units(); }
+                                            }
+                                            ConfirmDangerButton {
+                                                label: "Dar baixa";
+                                                prompt: "Confirmar baixa?";
+                                                confirm-label: "Sim";
+                                                confirming <=> root.confirm-writeoff-rental-item;
+                                                confirmed => { root.write-off-rental-units(); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
                                     }
                                 }
@@ -1992,85 +2852,128 @@ export component MainWindow inherits Window {
                                     // ---- Nova locação ----
                                     if root.rental-id == "" : VerticalLayout {
                                         spacing: 14px;
-                                        SectionTitle { text: "Nova locação"; font-size: 18px; }
-                                        HorizontalLayout {
-                                            spacing: 16px;
+
+                                        // Bloco 1: Cliente e período
+                                        Card {
                                             VerticalLayout {
-                                                horizontal-stretch: 2;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Cliente"; help: "Quem está alugando. Cadastre o cliente na tela Clientes se ainda não existir."; }
-                                                FormChoice { model: root.customer-options; current-index <=> root.rental-customer-index; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Desconto"; help: "Desconto em reais sobre o total da locação. Exemplo: 10,00. Deixe 0,00 se não houver."; }
-                                                FormInput { text <=> root.rental-discount; }
-                                            }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            Text { text: "Atalhos de período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                            ChipButton { text: "Hoje (08h → 18h)"; clicked => { root.rental-apply-period-preset("today"); } }
-                                            ChipButton { text: "Amanhã (08h → 18h)"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
-                                            ChipButton { text: "Próximas 24h"; clicked => { root.rental-apply-period-preset("24h"); } }
-                                            Rectangle { horizontal-stretch: 1; }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 16px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Retirada"; help: "Data e hora em que o cliente leva os itens. Formato: dd/mm/aaaa hh:mm. Exemplo: 21/11/2026 08:00."; }
-                                                FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-pickup; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Devolução prevista"; help: "Data e hora combinadas para devolver. Exemplo: 21/11/2026 20:00. Após este horário, a locação aparece como atrasada se não houver devolução."; }
-                                                FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-expected; }
+                                                padding: 18px;
+                                                spacing: 12px;
+
+                                                BlockHeader {
+                                                    icon: "1";
+                                                    title: "Cliente e período da locação";
+                                                    subtitle: "Selecione o cliente, defina o período de retirada/devolução e eventual desconto.";
+                                                }
+
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 2;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Cliente *"; help: "Quem está alugando. Cadastre o cliente na tela Clientes se ainda não existir."; }
+                                                        FormChoice { model: root.customer-options; current-index <=> root.rental-customer-index; }
+                                                    }
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Desconto (R$)"; help: "Desconto em reais sobre o total da locação. Deixe 0,00 se não houver."; }
+                                                        FormInput { placeholder-text: "0,00"; text <=> root.rental-discount; }
+                                                    }
+                                                }
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    Text { text: "Atalhos de período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                                    ChipButton { text: "Hoje (08h → 18h)"; clicked => { root.rental-apply-period-preset("today"); } }
+                                                    ChipButton { text: "Amanhã (08h → 18h)"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
+                                                    ChipButton { text: "Próximas 24h"; clicked => { root.rental-apply-period-preset("24h"); } }
+                                                    Rectangle { horizontal-stretch: 1; }
+                                                }
+
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Retirada *"; help: "Data e hora em que o cliente leva os itens. Formato: dd/mm/aaaa hh:mm."; }
+                                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-pickup; }
+                                                    }
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Devolução prevista *"; help: "Data e hora combinadas para devolver. Após este horário, aparece como atrasada."; }
+                                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-expected; }
+                                                    }
+                                                }
                                             }
                                         }
 
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        SectionTitle { text: "Itens da locação"; font-size: 14px; }
-                                        HorizontalLayout {
-                                            spacing: 16px;
+                                        // Bloco 2: Itens da locação
+                                        Card {
                                             VerticalLayout {
-                                                horizontal-stretch: 3;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Item"; help: "Escolha o item de locação (mesa, cadeira etc.). A disponibilidade é verificada no período informado."; }
-                                                FormChoice { model: root.rental-item-options; current-index <=> root.rental-draft-item-index; }
+                                                padding: 18px;
+                                                spacing: 12px;
+
+                                                BlockHeader {
+                                                    icon: "2";
+                                                    title: "Itens da locação";
+                                                    subtitle: "Adicione os itens desejados; a disponibilidade é conferida para o período informado.";
+                                                }
+
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 3;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Item *"; help: "Escolha o item de locação (mesa, cadeira etc.)."; }
+                                                        FormChoice { model: root.rental-item-options; current-index <=> root.rental-draft-item-index; }
+                                                    }
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Quantidade *"; help: "Quantas unidades desse item. Exemplo: 30."; }
+                                                        FormInput { placeholder-text: "Ex.: 10"; text <=> root.rental-draft-quantity; }
+                                                    }
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 5px;
+                                                        HelpLabel { label: "Valor unitário (R$)"; help: "Deixe em branco para usar o valor da tabela do item."; }
+                                                        FormInput { placeholder-text: "Valor tabela"; text <=> root.rental-draft-price; }
+                                                    }
+                                                }
+
+                                                HorizontalLayout {
+                                                    ActionButton { text: "+ Adicionar à locação"; clicked => { root.rental-draft-add(); } }
+                                                    Rectangle { horizontal-stretch: 1; }
+                                                }
+
+                                                if root.rental-draft.length == 0 : Text {
+                                                    text: "Nenhum item incluído ainda. Selecione um item acima e clique em \"+ Adicionar à locação\".";
+                                                    font-size: 12px;
+                                                    color: Theme.text-muted;
+                                                }
+
+                                                for line in root.rental-draft : HorizontalLayout {
+                                                    spacing: 10px;
+                                                    Text { text: line.item; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; font-weight: 600; }
+                                                    Text { text: line.quantity + " x " + line.price; vertical-alignment: center; color: Theme.text-muted; }
+                                                    Text { text: line.total; font-weight: 600; vertical-alignment: center; color: Theme.text; }
+                                                    ActionButton { text: "Remover"; danger: true; clicked => { root.rental-draft-remove(line.index); } }
+                                                }
                                             }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Quantidade"; help: "Quantas unidades desse item. Exemplo: 30 cadeiras."; }
-                                                FormInput { text <=> root.rental-draft-quantity; }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 6px;
-                                                HelpLabel { label: "Valor unitário"; help: "Deixe em branco para usar o valor da tabela do item. Preencha só se houver valor negociado."; }
-                                                FormInput { text <=> root.rental-draft-price; }
-                                            }
-                                        }
-                                        HorizontalLayout {
-                                            ActionButton { text: "Adicionar à locação"; primary: true; clicked => { root.rental-draft-add(); } }
-                                            Rectangle { horizontal-stretch: 1; }
                                         }
 
-                                        for line in root.rental-draft : HorizontalLayout {
+                                        // Rodapé padronizado
+                                        HorizontalLayout {
                                             spacing: 10px;
-                                            Text { text: line.item; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                                            Text { text: line.quantity + " x " + line.price; vertical-alignment: center; color: Theme.text; }
-                                            Text { text: line.total; font-weight: 600; vertical-alignment: center; color: Theme.text; }
-                                            ActionButton { text: "Remover"; danger: true; clicked => { root.rental-draft-remove(line.index); } }
-                                        }
-
-                                        HorizontalLayout {
-                                            ActionButton { text: "Criar locação"; primary: true; clicked => { root.rental-create(); } }
+                                            Text {
+                                                text: "Campos marcados com * são obrigatórios.";
+                                                font-size: 12px;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
                                             Rectangle { horizontal-stretch: 1; }
+                                            ActionButton { text: "Criar locação  →"; primary: true; clicked => { root.rental-create(); } }
                                         }
                                     }
 
@@ -2317,29 +3220,58 @@ export component MainWindow inherits Window {
 
                         Card {
                             horizontal-stretch: 1;
-                            min-width: 300px;
+                            min-width: 320px;
                             ScrollView {
                                 VerticalLayout {
                                     padding: 18px;
-                                    spacing: 10px;
-                                    SectionTitle { text: root.deliverer-id == "" ? "Novo entregador" : "Editar entregador"; }
-                                    HelpLabel { label: "Nome completo"; help: "Nome da pessoa que faz as entregas. Exemplo: Carlos Silva."; }
-                                    FormInput { text <=> root.deliverer-name; }
-                                    HelpLabel { label: "Telefone"; help: "Com DDD. Exemplo: (85) 98888-7777. É o contato usado na entrega."; }
-                                    FormInput { text <=> root.deliverer-phone; }
-                                    HelpLabel { label: "CPF"; help: "Opcional. Exemplo: 111.444.777-35."; }
-                                    FormInput { text <=> root.deliverer-document; }
-                                    HelpLabel { label: "Observações"; help: "Informações internas, como dias disponíveis ou veículo."; }
-                                    FormInput { text <=> root.deliverer-notes; }
+                                    spacing: 12px;
+
+                                    BlockHeader {
+                                        icon: "1";
+                                        title: root.deliverer-id == "" ? "Novo entregador" : "Editar entregador";
+                                        subtitle: "Dados de contato e identificação do entregador.";
+                                    }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Nome completo *"; help: "Nome da pessoa que faz as entregas. Exemplo: Carlos Silva."; }
+                                        FormInput { placeholder-text: "Ex.: Carlos Silva"; text <=> root.deliverer-name; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Telefone *"; help: "Com DDD. É o contato usado na entrega."; }
+                                            FormInput { placeholder-text: "Ex.: (85) 98888-7777"; text <=> root.deliverer-phone; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "CPF (opcional)"; help: "Opcional. Exemplo: 111.444.777-35."; }
+                                            FormInput { placeholder-text: "Ex.: 111.444.777-35"; text <=> root.deliverer-document; }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Observações"; help: "Informações internas, como dias disponíveis ou veículo."; }
+                                        FormTextArea {
+                                            placeholder-text: "Adicione informações sobre veículo, horários ou disponibilidade...";
+                                            text <=> root.deliverer-notes;
+                                        }
+                                    }
+
                                     HorizontalLayout {
                                         spacing: 8px;
+                                        ActionButton { text: "Limpar"; clicked => { root.new-deliverer(); } }
+                                        if root.deliverer-id != "" : ActionButton {
+                                            text: "Ativar / desativar";
+                                            clicked => { root.toggle-deliverer(root.deliverer-id); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
                                         ActionButton { text: "Salvar entregador"; primary: true; clicked => { root.save-deliverer(); } }
-                                        ActionButton { text: "Limpar campos"; clicked => { root.new-deliverer(); } }
-                                    }
-                                    ActionButton {
-                                        text: "Ativar / desativar";
-                                        enabled: root.deliverer-id != "";
-                                        clicked => { root.toggle-deliverer(root.deliverer-id); }
                                     }
                                 }
                             }
@@ -2450,43 +3382,72 @@ export component MainWindow inherits Window {
                             ScrollView {
                                 VerticalLayout {
                                     padding: 18px;
-                                    spacing: 8px;
-                                    SectionTitle { text: "Nova entrega a partir de pedido confirmado"; wrap: word-wrap; }
-                                    HelpLabel { label: "Pedido"; help: "Apenas pedidos confirmados com recebimento por entrega aparecem aqui."; }
-                                    FormChoice {
-                                        model: root.delivery-order-options;
-                                        current-index <=> root.delivery-new-order-index;
+                                    spacing: 12px;
+
+                                    BlockHeader {
+                                        icon: "1";
+                                        title: "Nova entrega";
+                                        subtitle: "Selecione um pedido confirmado para entrega, defina taxa e agendamento.";
                                     }
-                                    HelpLabel { label: "Telefone de contato"; help: "Deixe em branco para usar o telefone do cliente. Use outro número se quem recebe for diferente."; }
-                                    FormInput { text <=> root.delivery-new-phone; }
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Taxa de entrega"; help: "Valor cobrado pela entrega. Exemplo: 8,00. Use 0,00 se for grátis."; }
-                                            FormInput { text <=> root.delivery-new-fee; }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Pedido confirmado *"; help: "Apenas pedidos confirmados com recebimento por entrega aparecem aqui."; }
+                                        FormChoice {
+                                            model: root.delivery-order-options;
+                                            current-index <=> root.delivery-new-order-index;
                                         }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
                                         VerticalLayout {
                                             horizontal-stretch: 2;
-                                            spacing: 6px;
-                                            HelpLabel { label: "Agendamento"; help: "Opcional. Data e hora combinadas. Formato: dd/mm/aaaa hh:mm. Se deixar em branco, agende depois."; }
-                                            FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-new-schedule; }
+                                            spacing: 5px;
+                                            HelpLabel { label: "Telefone de contato"; help: "Deixe em branco para usar o telefone do cadastro do cliente."; }
+                                            FormInput { placeholder-text: "Opcional — usa telefone do cliente"; text <=> root.delivery-new-phone; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Taxa de entrega (R$)"; help: "Valor cobrado pela entrega. Use 0,00 se for grátis."; }
+                                            FormInput { placeholder-text: "0,00"; text <=> root.delivery-new-fee; }
                                         }
                                     }
-                                    HorizontalLayout {
+
+                                    VerticalLayout {
                                         spacing: 6px;
-                                        Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                        ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-new-schedule-preset("in-1h"); } }
-                                        ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-new-schedule-preset("today-18"); } }
-                                        ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-new-schedule-preset("tomorrow-09"); } }
-                                        Rectangle { horizontal-stretch: 1; }
+                                        HelpLabel { label: "Agendamento (opcional)"; help: "Data e hora combinadas (dd/mm/aaaa hh:mm). Se deixar em branco, agende depois."; }
+                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-new-schedule; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                            ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-new-schedule-preset("in-1h"); } }
+                                            ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-new-schedule-preset("today-18"); } }
+                                            ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-new-schedule-preset("tomorrow-09"); } }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
                                     }
-                                    HelpLabel { label: "Observações"; help: "Instruções para o entregador. Exemplo: portão azul, ligar antes de chegar."; }
-                                    FormInput { text <=> root.delivery-new-notes; }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Observações"; help: "Instruções para o entregador. Exemplo: portão azul, ligar antes de chegar."; }
+                                        FormTextArea {
+                                            placeholder-text: "Instruções para o entregador (ponto de referência, horário, contato)...";
+                                            text <=> root.delivery-new-notes;
+                                        }
+                                    }
+
                                     HorizontalLayout {
-                                        ActionButton { text: "Criar entrega"; primary: true; clicked => { root.create-delivery(); } }
+                                        spacing: 10px;
+                                        Text {
+                                            text: "Campos marcados com * são obrigatórios.";
+                                            font-size: 12px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
                                         Rectangle { horizontal-stretch: 1; }
+                                        ActionButton { text: "Criar entrega"; primary: true; clicked => { root.create-delivery(); } }
                                     }
                                 }
                             }
@@ -3006,6 +3967,65 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+
+                        if root.is-multiuser && root.is-admin : Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    SectionTitle { text: "Usuários (Multi-Usuário)"; horizontal-stretch: 1; }
+                                    ActionButton { text: "Atualizar lista"; clicked => { root.refresh-users(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Usuário"; }
+                                        FormInput { text <=> root.new-user-username; placeholder-text: "ex.: caixa1"; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 2;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Nome completo"; }
+                                        FormInput { text <=> root.new-user-fullname; placeholder-text: "Nome do colaborador"; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Senha inicial"; }
+                                        FormInput { input-type: InputType.password; text <=> root.new-user-password; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        FieldLabel { text: "Perfil"; }
+                                        FormChoice {
+                                            model: ["Administrador", "Gerente", "Operador"];
+                                            current-index <=> root.new-user-role-index;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    ActionButton { text: "Criar usuário"; primary: true; clicked => { root.create-user(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                for u in root.admin-users : ListRow {
+                                    HorizontalLayout {
+                                        padding: 10px;
+                                        spacing: 12px;
+                                        Text { text: u.username; font-size: 13px; font-weight: 600; color: Theme.text; width: 120px; vertical-alignment: center; }
+                                        Text { text: u.full-name; font-size: 13px; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                        Text { text: u.role; font-size: 12px; color: Theme.text-muted; width: 110px; vertical-alignment: center; }
+                                        StatusBadge { text: u.status; }
+                                        ActionButton {
+                                            text: u.active ? "Desativar" : "Ativar";
+                                            clicked => { root.toggle-user(u.id, !u.active, u.version); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -3291,85 +4311,119 @@ export component MainWindow inherits Window {
                     // --- Aba 2: Nova movimentação ---
                     if root.cash-tab == 2 : ScrollView {
                         vertical-stretch: 1;
-                        Card {
-                            VerticalLayout {
-                                padding: 18px;
+                        VerticalLayout {
+                            padding-right: 6px;
+                            padding-bottom: 12px;
+                            spacing: 14px;
+
+                            // Bloco 1: Tipo e contas
+                            Card {
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+
+                                    BlockHeader {
+                                        icon: "1";
+                                        title: "Tipo e contas";
+                                        subtitle: "Movimentações são imutáveis após gravadas. Transferências lançam saída na origem e entrada no destino.";
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Tipo *"; help: "Entrada (receita), Saída (despesa) ou Transferência entre contas próprias."; }
+                                            FormChoice {
+                                                model: ["Entrada", "Saída", "Transferência"];
+                                                current-index <=> root.cash-new-kind-index;
+                                                selected => { root.cash-movement-kind-changed(); }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel {
+                                                label: root.cash-new-kind-index == 2 ? "Conta de origem *" : "Conta *";
+                                                help: "Conta ativa onde o dinheiro entra ou sai.";
+                                            }
+                                            FormChoice {
+                                                model: root.cash-account-options;
+                                                current-index <=> root.cash-new-account-index;
+                                            }
+                                        }
+                                        if root.cash-new-kind-index == 2 : VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Conta de destino *"; help: "Conta ativa que receberá o valor transferido."; }
+                                            FormChoice {
+                                                model: root.cash-account-options;
+                                                current-index <=> root.cash-new-to-account-index;
+                                            }
+                                        }
+                                        if root.cash-new-kind-index != 2 : VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Categoria *"; help: "Classificação da receita ou despesa."; }
+                                            FormChoice {
+                                                model: root.cash-movement-category-options;
+                                                current-index <=> root.cash-new-category-index;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Bloco 2: Valor, data e descrição
+                            Card {
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+
+                                    BlockHeader {
+                                        icon: "2";
+                                        title: "Valor e detalhamento";
+                                        subtitle: "Informe o valor, a data (opcional) e o motivo do lançamento.";
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Valor (R$) *"; help: "Valor positivo. Exemplo: 150,00."; }
+                                            FormInput { placeholder-text: "Ex.: 150,00"; text <=> root.cash-new-amount; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Data e hora (opcional)"; help: "Formato dd/mm/aaaa hh:mm. Deixe em branco para usar a data e hora atuais."; }
+                                            FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.cash-new-occurred; }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Descrição *"; help: "Motivo ou detalhe do lançamento. Exemplo: Pagamento fornecedor X."; }
+                                        FormTextArea {
+                                            placeholder-text: "Descreva o motivo ou detalhe desta movimentação...";
+                                            text <=> root.cash-new-description;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Rodapé padronizado
+                            HorizontalLayout {
                                 spacing: 10px;
-                                SectionTitle { text: "Registrar movimentação manual"; }
                                 Text {
-                                    text: "Movimentações são imutáveis após gravadas. Transferências criam automaticamente a saída na conta de origem e a entrada na conta de destino.";
+                                    text: "Campos marcados com * são obrigatórios.";
                                     font-size: 12px;
                                     color: Theme.text-muted;
-                                    wrap: word-wrap;
+                                    vertical-alignment: center;
                                 }
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel { label: "Tipo"; help: "Entrada (receita), Saída (despesa) ou Transferência entre contas próprias."; }
-                                        FormChoice {
-                                            model: ["Entrada", "Saída", "Transferência"];
-                                            current-index <=> root.cash-new-kind-index;
-                                            selected => { root.cash-movement-kind-changed(); }
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel {
-                                            label: root.cash-new-kind-index == 2 ? "Conta de origem" : "Conta";
-                                            help: "Conta ativa onde o dinheiro entra ou sai.";
-                                        }
-                                        FormChoice {
-                                            model: root.cash-account-options;
-                                            current-index <=> root.cash-new-account-index;
-                                        }
-                                    }
-                                    if root.cash-new-kind-index == 2 : VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel { label: "Conta de destino"; help: "Conta ativa que receberá o valor transferido."; }
-                                        FormChoice {
-                                            model: root.cash-account-options;
-                                            current-index <=> root.cash-new-to-account-index;
-                                        }
-                                    }
-                                    if root.cash-new-kind-index != 2 : VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel { label: "Categoria"; help: "Classificação da receita ou despesa."; }
-                                        FormChoice {
-                                            model: root.cash-movement-category-options;
-                                            current-index <=> root.cash-new-category-index;
-                                        }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel { label: "Valor (R$)"; help: "Valor positivo. Exemplo: 150,00."; }
-                                        FormInput { placeholder-text: "0,00"; text <=> root.cash-new-amount; }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 6px;
-                                        HelpLabel { label: "Data e hora (opcional)"; help: "Formato dd/mm/aaaa hh:mm. Deixe em branco para usar a data e hora atuais."; }
-                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.cash-new-occurred; }
-                                    }
-                                }
-                                VerticalLayout {
-                                    spacing: 6px;
-                                    HelpLabel { label: "Descrição"; help: "Motivo ou detalhe do lançamento. Exemplo: Pagamento fornecedor X, Depósito no banco."; }
-                                    FormInput { text <=> root.cash-new-description; }
-                                }
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    ActionButton { text: "Registrar movimentação"; primary: true; clicked => { root.record-cash-movement(); } }
-                                    Rectangle { horizontal-stretch: 1; }
-                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                ActionButton { text: "Registrar movimentação"; primary: true; clicked => { root.record-cash-movement(); } }
                             }
                         }
                     }
@@ -3429,33 +4483,55 @@ export component MainWindow inherits Window {
 
                         Card {
                             horizontal-stretch: 1;
-                            min-width: 280px;
-                            VerticalLayout {
-                                padding: 18px;
-                                spacing: 8px;
-                                SectionTitle { text: root.cash-account-id == "" ? "Nova conta" : "Editar conta"; }
-                                HelpLabel { label: "Nome"; help: "Exemplo: Caixa Loja, Banco do Brasil, PIX Empresa."; }
-                                FormInput { text <=> root.cash-account-name; }
-                                HelpLabel { label: "Tipo"; help: "Define a natureza da conta (Caixa, Banco ou PIX)."; }
-                                FormChoice {
-                                    model: ["Caixa", "Banco", "PIX"];
-                                    current-index <=> root.cash-account-kind-index;
+                            min-width: 300px;
+                            ScrollView {
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+                                    BlockHeader {
+                                        icon: "1";
+                                        title: root.cash-account-id == "" ? "Nova conta" : "Editar conta";
+                                        subtitle: "Cadastre contas de caixa, banco ou PIX.";
+                                    }
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Nome *"; help: "Exemplo: Caixa Loja, Banco do Brasil, PIX Empresa."; }
+                                        FormInput { placeholder-text: "Ex.: Caixa Loja"; text <=> root.cash-account-name; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Tipo *"; help: "Define a natureza da conta (Caixa, Banco ou PIX)."; }
+                                            FormChoice {
+                                                model: ["Caixa", "Banco", "PIX"];
+                                                current-index <=> root.cash-account-kind-index;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 5px;
+                                            HelpLabel { label: "Saldo inicial (R$)"; help: "Informado apenas no cadastro."; }
+                                            FormInput { placeholder-text: "0,00"; text <=> root.cash-account-initial; enabled: root.cash-account-id == ""; }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 5px;
+                                        HelpLabel { label: "Observações"; help: "Opcional. Exemplo: agência/conta ou chave PIX."; }
+                                        FormTextArea { placeholder-text: "Ex.: Agência, conta ou chave PIX..."; text <=> root.cash-account-notes; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        ActionButton { text: "Limpar"; clicked => { root.new-cash-account(); } }
+                                        if root.cash-account-id != "" : ActionButton {
+                                            text: "Ativar / desativar";
+                                            clicked => { root.toggle-cash-account(root.cash-account-id); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-account(); } }
+                                    }
                                 }
-                                HelpLabel { label: "Saldo inicial (R$)"; help: "Informado apenas no cadastro. Depois disso, o saldo só muda por movimentações."; }
-                                FormInput { text <=> root.cash-account-initial; enabled: root.cash-account-id == ""; }
-                                HelpLabel { label: "Observações"; help: "Opcional. Exemplo: agência/conta ou chave PIX."; }
-                                FormInput { text <=> root.cash-account-notes; }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-account(); } }
-                                    ActionButton { text: "Limpar"; clicked => { root.new-cash-account(); } }
-                                }
-                                ActionButton {
-                                    text: "Ativar / desativar";
-                                    enabled: root.cash-account-id != "";
-                                    clicked => { root.toggle-cash-account(root.cash-account-id); }
-                                }
-                                Rectangle { vertical-stretch: 1; }
                             }
                         }
                     }
@@ -3515,28 +4591,39 @@ export component MainWindow inherits Window {
 
                         Card {
                             horizontal-stretch: 1;
-                            min-width: 280px;
+                            min-width: 300px;
                             VerticalLayout {
                                 padding: 18px;
-                                spacing: 8px;
-                                SectionTitle { text: root.cash-category-id == "" ? "Nova categoria" : "Editar categoria"; }
-                                HelpLabel { label: "Nome"; help: "Exemplo: Combustível, Frete terceirizado, Eventos."; }
-                                FormInput { text <=> root.cash-category-name; }
-                                HelpLabel { label: "Tipo"; help: "Define se a categoria é usada em entradas (Receita) ou saídas (Despesa)."; }
-                                FormChoice {
-                                    model: ["Receita", "Despesa"];
-                                    current-index <=> root.cash-category-kind-index;
-                                    enabled: root.cash-category-id == "";
+                                spacing: 12px;
+                                BlockHeader {
+                                    icon: "1";
+                                    title: root.cash-category-id == "" ? "Nova categoria" : "Editar categoria";
+                                    subtitle: "Classifique receitas e despesas no fluxo de caixa.";
+                                }
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    HelpLabel { label: "Nome *"; help: "Exemplo: Combustível, Frete terceirizado, Eventos."; }
+                                    FormInput { placeholder-text: "Ex.: Combustível, Eventos"; text <=> root.cash-category-name; }
+                                }
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    HelpLabel { label: "Tipo *"; help: "Define se a categoria é usada em Receita ou Despesa."; }
+                                    SegmentedToggle {
+                                        option-a: "Receita";
+                                        option-b: "Despesa";
+                                        current-index <=> root.cash-category-kind-index;
+                                        enabled: root.cash-category-id == "";
+                                    }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-category(); } }
                                     ActionButton { text: "Limpar"; clicked => { root.new-cash-category(); } }
-                                }
-                                ActionButton {
-                                    text: "Ativar / desativar";
-                                    enabled: root.cash-category-id != "";
-                                    clicked => { root.toggle-cash-category(root.cash-category-id); }
+                                    if root.cash-category-id != "" : ActionButton {
+                                        text: "Ativar / desativar";
+                                        clicked => { root.toggle-cash-category(root.cash-category-id); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    ActionButton { text: "Salvar"; primary: true; clicked => { root.save-cash-category(); } }
                                 }
                                 Rectangle { vertical-stretch: 1; }
                             }
@@ -3547,6 +4634,95 @@ export component MainWindow inherits Window {
                 // ================= PÁGINA NÃO ENCONTRADA =================
                 if root.page == "pending" : VerticalLayout {
                     Text { text: "Tela não encontrada."; font-size: 16px; color: Theme.text; }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Janela de Login (Modo Multi-Usuário) ----------
+
+export component LoginWindow inherits Window {
+    title: "Gestão Comercial — Acesso Multi-Usuário";
+    preferred-width: 440px;
+    preferred-height: 430px;
+    min-width: 400px;
+    min-height: 400px;
+
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+    background: Theme.background;
+
+    in-out property <string> server-url: "http://127.0.0.1:8080";
+    in-out property <string> username: "";
+    in-out property <string> password: "";
+    in-out property <string> error-message: "";
+    in-out property <bool> busy: false;
+
+    callback submit-login();
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 16px;
+        alignment: center;
+
+        Card {
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+
+                Text {
+                    text: "Gestão Comercial";
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Conecte-se ao servidor da loja para continuar.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                }
+
+                if root.error-message != "" : NoticeBox {
+                    text: root.error-message;
+                    warning: true;
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Servidor da loja"; }
+                    FormInput {
+                        text <=> root.server-url;
+                        placeholder-text: "http://192.168.0.10:8080";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Usuário"; }
+                    FormInput {
+                        text <=> root.username;
+                        placeholder-text: "Ex.: admin";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: "Senha"; }
+                    FormInput {
+                        input-type: InputType.password;
+                        text <=> root.password;
+                        accepted => { root.submit-login(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    ActionButton {
+                        text: root.busy ? "Conectando..." : "Entrar";
+                        primary: true;
+                        enabled: !root.busy;
+                        clicked => { root.submit-login(); }
+                    }
                 }
             }
         }

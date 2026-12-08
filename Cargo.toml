@@ -1,24 +1,47 @@
-[package]
-name = "gestao_comercial"
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol",
+    "crates/core",
+    "crates/server",
+    "crates/client",
+]
+default-members = [
+    "crates/server",
+    "crates/client",
+]
+
+[workspace.package]
 version = "1.0.0"
 edition = "2021"
 publish = false
 
-[dependencies]
+[workspace.dependencies]
 anyhow = "1"
-chrono = "0.4"
+argon2 = "0.5"
+axum = "0.7"
+chrono = { version = "0.4", features = ["serde"] }
 directories = "5"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rfd = "0.15"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
 slint = "1.8"
+slint-build = "1.8"
 thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = "0.3"
+tray-icon = "0.28"
 unicode-normalization = "0.1"
-uuid = { version = "1", features = ["v7"] }
-
-[build-dependencies]
-slint-build = "1.8"
+uuid = { version = "1", features = ["v7", "serde"] }
+winit = "0.30"
 winres = "0.1"
 
 [profile.release]

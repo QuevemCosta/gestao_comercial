@@ -1,0 +1,20 @@
+[package]
+name = "gestao-comercial-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+chrono.workspace = true
+directories.workspace = true
+gestao-comercial-protocol = { path = "../protocol" }
+rand.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true

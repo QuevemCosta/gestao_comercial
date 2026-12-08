@@ -1,4 +1,4 @@
-import { LineEdit, ComboBox } from "std-widgets.slint";
+import { LineEdit, ComboBox, TextEdit } from "std-widgets.slint";
 
 export struct DashCard {
     label: string,
@@ -43,6 +43,14 @@ export struct OrderRow {
     customer: string,
     status: string,
     total: string,
+}
+
+export struct OrderCustomerOption {
+    id: string,
+    index: int,
+    name: string,
+    phone: string,
+    address-hint: string,
 }
 
 export struct ItemRow {
@@ -174,6 +182,16 @@ export struct CashBucketRow {
     net: string,
 }
 
+export struct UserRow {
+    id: string,
+    username: string,
+    full-name: string,
+    role: string,
+    status: string,
+    active: bool,
+    version: int,
+}
+
 // ---------- Tema ----------
 export global Theme {
     out property <color> sidebar: #1c2536;
@@ -225,6 +243,183 @@ export component FormInput inherits LineEdit {
 export component FormChoice inherits ComboBox {
     height: 36px;
     vertical-stretch: 0;
+}
+
+// Campo de texto multilinha com placeholder e visual padronizado.
+export component FormTextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text: "";
+    in property <bool> enabled: true;
+    callback edited(string);
+
+    height: 84px;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: edit.has-focus ? Theme.primary : Theme.border;
+    background: root.enabled ? Theme.surface : Theme.disabled;
+
+    edit := TextEdit {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        text <=> root.text;
+        enabled: root.enabled;
+        read-only: !root.enabled;
+        wrap: word-wrap;
+        font-size: 13px;
+        edited(val) => { root.edited(val); }
+    }
+
+    if root.text == "" && root.placeholder-text != "" : Text {
+        x: 12px;
+        y: 10px;
+        width: parent.width - 24px;
+        text: root.placeholder-text;
+        font-size: 13px;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}
+
+// Cabeçalho de bloco visual com ícone discreto, título e subtítulo opcional.
+export component BlockHeader inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle: "";
+    spacing: 10px;
+    vertical-stretch: 0;
+
+    Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: Theme.primary-soft;
+        vertical-stretch: 0;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.icon;
+            font-size: 14px;
+            font-weight: 700;
+            color: Theme.primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 1px;
+        alignment: center;
+
+        Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            font-size: 12px;
+            color: Theme.text-muted;
+        }
+    }
+}
+
+// Mensagem de validação compacta próxima ao campo.
+export component FieldError inherits Text {
+    font-size: 12px;
+    font-weight: 500;
+    color: Theme.text-danger;
+    wrap: word-wrap;
+}
+
+// Seletor segmentado de duas opções (ex.: Entrega / Retirada), altura padrão 36px.
+export component SegmentedToggle inherits Rectangle {
+    in property <string> option-a;
+    in property <string> option-b;
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    callback changed(int);
+
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.surface-header;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 4px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: root.current-index == 0
+                ? (root.enabled ? Theme.primary : Theme.text-muted)
+                : (touch-a.has-hover && root.enabled ? Theme.surface : transparent);
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.option-a;
+                font-size: 13px;
+                font-weight: root.current-index == 0 ? 600 : 500;
+                color: root.current-index == 0 ? #ffffff : (root.enabled ? Theme.text : Theme.text-disabled);
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            touch-a := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    if root.current-index != 0 {
+                        root.current-index = 0;
+                        root.changed(0);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: root.current-index == 1
+                ? (root.enabled ? Theme.primary : Theme.text-muted)
+                : (touch-b.has-hover && root.enabled ? Theme.surface : transparent);
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.option-b;
+                font-size: 13px;
+                font-weight: root.current-index == 1 ? 600 : 500;
+                color: root.current-index == 1 ? #ffffff : (root.enabled ? Theme.text : Theme.text-disabled);
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            touch-b := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    if root.current-index != 1 {
+                        root.current-index = 1;
+                        root.changed(1);
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------- Componentes base ----------
