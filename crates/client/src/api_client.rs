@@ -15,7 +15,7 @@ use gestao_comercial_protocol::{
     LoginRequest, LoginResponse, OrderDto, PaymentDto, ProductDto, RecordCashMovementRequest,
     RecordTransferRequest, RegisterPaymentRequest, RentalDto, ReportTableDto, SaleDto, ServerEvent,
     SetActiveRequest, SetOrderItemsRequest, StockMovementDto, StockMovementRequest,
-    UpsertCategoryRequest, UpsertCustomerRequest, UpsertProductRequest, UserDto,
+    UpdateUserRequest, UpsertCategoryRequest, UpsertCustomerRequest, UpsertProductRequest, UserDto,
 };
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::{Client, Response, StatusCode};
@@ -213,6 +213,22 @@ impl ApiClient {
 
     pub async fn create_user(&self, req: &CreateUserRequest) -> Result<UserDto, ApiClientError> {
         self.post_json("/api/v1/users", req, None).await
+    }
+
+    pub async fn update_user(
+        &self,
+        id: Uuid,
+        req: &UpdateUserRequest,
+    ) -> Result<UserDto, ApiClientError> {
+        let resp = self
+            .http
+            .put(self.url(&format!("/api/v1/users/{id}")))
+            .headers(self.auth_headers(None))
+            .json(req)
+            .send()
+            .await
+            .map_err(|err| ApiClientError::Network(err.to_string()))?;
+        Self::parse_response(resp).await
     }
 
     pub async fn set_user_active(

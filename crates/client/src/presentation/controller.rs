@@ -38,6 +38,7 @@ use super::{
 pub mod cash_flow;
 pub mod dashboard;
 pub mod logistics;
+pub mod pdv;
 pub mod reports;
 pub mod settings;
 /// Dados digitados no formulário de produto.
@@ -181,7 +182,7 @@ impl Controller {
         }
     }
 
-    fn now(&self) -> NaiveDateTime {
+    pub fn now(&self) -> NaiveDateTime {
         self.clock.now()
     }
 

@@ -1,12 +1,13 @@
 import { Palette } from "std-widgets.slint";
 import {
     DashCard, ChartPoint, DashboardAlert, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, OrderCustomerOption, ItemRow,
-    SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
+    SaleRow, PdvCartRow, PdvPaymentRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow, CalendarDay,
     DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
     CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow, UserRow,
     Theme, Sidebar, OfflineBanner, MessageBanner
 } from "components.slint";
 import { DashboardView } from "views/dashboard.slint";
+import { PdvView } from "views/pdv.slint";
 import { ProductsView } from "views/products.slint";
 import { CustomersView } from "views/customers.slint";
 import { OrdersView } from "views/orders.slint";
@@ -24,7 +25,7 @@ import { LoginWindow } from "views/login.slint";
 
 export {
     DashCard, ChartPoint, DashboardAlert, ProductRow, CategoryRow, CustomerRow, MovementRow, OrderRow, OrderCustomerOption, ItemRow,
-    SaleRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow,
+    SaleRow, PdvCartRow, PdvPaymentRow, PaymentRow, BalanceRow, RentalItemRow, RentalRow, RentalLineRow, CalendarDay,
     DraftLineRow, DelivererRow, DeliveryRow, ReportRow,
     CashAccountRow, CashCategoryRow, CashMovementRow, CashBucketRow, UserRow,
     LoginWindow
@@ -62,9 +63,18 @@ export component MainWindow inherits Window {
     in-out property <string> new-user-fullname: "";
     in-out property <string> new-user-password: "";
     in-out property <int> new-user-role-index: 2;
+    in-out property <string> edit-user-id: "";
+    in-out property <string> edit-user-username: "";
+    in-out property <string> edit-user-fullname: "";
+    in-out property <string> edit-user-password: "";
+    in-out property <int> edit-user-role-index: 2;
+    in-out property <int> edit-user-version: 1;
+    in-out property <bool> edit-user-active: true;
+    in-out property <bool> user-form-open: false;
 
     callback refresh-users();
     callback create-user();
+    callback update-user();
     callback toggle-user(string, bool, int);
     callback sync-refresh();
 
@@ -249,6 +259,37 @@ export component MainWindow inherits Window {
     in-out property <bool> sale-can-pay: false;
     in-out property <bool> sale-can-schedule-delivery: false;
     in-out property <string> sale-existing-delivery-id: "";
+
+    // ---------- Estado do PDV ----------
+    in-out property <[ProductRow]> pdv-products: [];
+    in-out property <string> pdv-product-search: "";
+    in-out property <[string]> pdv-category-options: ["Todos"];
+    in-out property <int> pdv-category-index: 0;
+    in-out property <[PdvCartRow]> pdv-cart: [];
+    in-out property <[PdvPaymentRow]> pdv-payment-lines: [];
+    in-out property <int> pdv-customer-index: 0;
+    in-out property <string> pdv-customer-search: "";
+    in-out property <bool> pdv-customer-picker-open: false;
+    in-out property <[OrderCustomerOption]> pdv-customer-matches: [];
+    in-out property <string> pdv-customer-name: "Consumidor Final (Avulso)";
+    in-out property <string> pdv-customer-phone: "";
+    in-out property <[string]> pdv-account-options: ["Caixa padrão"];
+    in-out property <int> pdv-account-index: 0;
+    in-out property <int> pdv-payment-method-index: 0;
+    in-out property <string> pdv-order-discount: "";
+    in-out property <string> pdv-amount-tendered: "";
+    in-out property <string> pdv-notes: "";
+    in-out property <string> pdv-subtotal-text: "R$ 0,00";
+    in-out property <string> pdv-discount-text: "R$ 0,00";
+    in-out property <string> pdv-total-text: "R$ 0,00";
+    in-out property <string> pdv-paid-text: "R$ 0,00";
+    in-out property <string> pdv-remaining-text: "R$ 0,00";
+    in-out property <string> pdv-change-text: "R$ 0,00";
+    in-out property <int> pdv-item-count: 0;
+    in-out property <string> pdv-last-sale-id: "";
+    in-out property <string> pdv-last-sale-number: "";
+    in-out property <string> pdv-last-receipt-text: "";
+    in-out property <bool> pdv-show-receipt-preview: false;
     in-out property <bool> confirm-cancel-sale: false;
 
     // ---------- Pagamentos ----------
@@ -300,8 +341,21 @@ export component MainWindow inherits Window {
     in-out property <bool> rental-is-closed: false;
     in-out property <bool> confirm-cancel-rental: false;
     in-out property <int> rental-customer-index: -1;
+    in-out property <string> rental-customer-search: "";
+    in-out property <bool> rental-customer-picker-open: false;
+    in-out property <[OrderCustomerOption]> rental-customer-matches: [];
+    in-out property <string> rental-customer-name: "";
+    in-out property <string> rental-customer-phone: "";
     in-out property <string> rental-pickup: "";
     in-out property <string> rental-expected: "";
+    in-out property <string> rental-pickup-date: "";
+    in-out property <string> rental-pickup-time: "";
+    in-out property <string> rental-expected-date: "";
+    in-out property <string> rental-expected-time: "";
+    in-out property <bool> rental-auto-now: true;
+    in-out property <int> rental-cal-open: 0;
+    in-out property <string> rental-cal-title: "";
+    in-out property <[CalendarDay]> rental-cal-days: [];
     in-out property <string> rental-discount: "0,00";
     in-out property <int> rental-draft-item-index: -1;
     in-out property <string> rental-draft-quantity: "1";
@@ -466,6 +520,22 @@ export component MainWindow inherits Window {
     callback cancel-sale();
     callback open-sale-payment();
     callback open-sale-delivery();
+    callback print-sale-receipt();
+
+    // ---------- Callbacks do PDV ----------
+    callback pdv-search-products();
+    callback pdv-search-customers();
+    callback pdv-select-customer(int);
+    callback pdv-add-product(string);
+    callback pdv-increment-item(int);
+    callback pdv-decrement-item(int);
+    callback pdv-remove-item(int);
+    callback pdv-clear-cart();
+    callback pdv-add-payment();
+    callback pdv-remove-payment(int);
+    callback pdv-totals-changed();
+    callback pdv-checkout();
+    callback pdv-print-last-receipt();
     callback switch-payment-source(int);
     callback refresh-payments();
     callback select-payment-sale(string);
@@ -479,7 +549,15 @@ export component MainWindow inherits Window {
     callback add-rental-units();
     callback write-off-rental-units();
     callback search-rentals();
+    callback search-rental-customers();
+    callback select-rental-customer(int);
     callback rental-apply-period-preset(string);
+    callback rental-datetime-edited();
+    callback rental-toggle-auto-now();
+    callback rental-cal-open-for(int);
+    callback rental-cal-nav(int);
+    callback rental-cal-pick(string);
+    callback rental-cal-today();
     callback new-rental();
     callback select-rental(string);
     callback rental-draft-add();
@@ -747,6 +825,53 @@ export component MainWindow inherits Window {
                     cancel-order => { root.cancel-order(); }
                 }
 
+                if root.page == "pdv" : PdvView {
+                    products: root.pdv-products;
+                    product-search <=> root.pdv-product-search;
+                    category-options: root.pdv-category-options;
+                    category-index <=> root.pdv-category-index;
+                    operator-label: root.current-user-label != "" ? root.current-user-label : "Operador Local";
+                    cart: root.pdv-cart;
+                    payment-lines: root.pdv-payment-lines;
+                    customer-index <=> root.pdv-customer-index;
+                    customer-search <=> root.pdv-customer-search;
+                    customer-picker-open <=> root.pdv-customer-picker-open;
+                    customer-matches: root.pdv-customer-matches;
+                    customer-name: root.pdv-customer-name;
+                    customer-phone: root.pdv-customer-phone;
+                    account-options: root.pdv-account-options;
+                    account-index <=> root.pdv-account-index;
+                    payment-method-index <=> root.pdv-payment-method-index;
+                    order-discount <=> root.pdv-order-discount;
+                    amount-tendered <=> root.pdv-amount-tendered;
+                    notes <=> root.pdv-notes;
+                    subtotal-text: root.pdv-subtotal-text;
+                    discount-text: root.pdv-discount-text;
+                    total-text: root.pdv-total-text;
+                    paid-text: root.pdv-paid-text;
+                    remaining-text: root.pdv-remaining-text;
+                    change-text: root.pdv-change-text;
+                    item-count: root.pdv-item-count;
+                    last-sale-id: root.pdv-last-sale-id;
+                    last-sale-number: root.pdv-last-sale-number;
+                    last-receipt-text: root.pdv-last-receipt-text;
+                    show-receipt-preview <=> root.pdv-show-receipt-preview;
+
+                    search-products => { root.pdv-search-products(); }
+                    search-customers => { root.pdv-search-customers(); }
+                    select-customer(idx) => { root.pdv-select-customer(idx); }
+                    add-product(id) => { root.pdv-add-product(id); }
+                    increment-item(idx) => { root.pdv-increment-item(idx); }
+                    decrement-item(idx) => { root.pdv-decrement-item(idx); }
+                    remove-item(idx) => { root.pdv-remove-item(idx); }
+                    clear-cart => { root.pdv-clear-cart(); }
+                    add-payment => { root.pdv-add-payment(); }
+                    remove-payment(idx) => { root.pdv-remove-payment(idx); }
+                    totals-changed => { root.pdv-totals-changed(); }
+                    checkout => { root.pdv-checkout(); }
+                    print-last-receipt => { root.pdv-print-last-receipt(); }
+                }
+
                 if root.page == "sales" : SalesView {
                     sale-tab <=> root.sale-tab;
                     sales: root.sales;
@@ -772,6 +897,7 @@ export component MainWindow inherits Window {
                     cancel-sale => { root.cancel-sale(); }
                     open-sale-payment => { root.open-sale-payment(); }
                     open-sale-delivery => { root.open-sale-delivery(); }
+                    print-sale-receipt => { root.print-sale-receipt(); }
                 }
 
                 if root.page == "payments" : PaymentsView {
@@ -845,8 +971,21 @@ export component MainWindow inherits Window {
                     rental-is-closed: root.rental-is-closed;
                     confirm-cancel-rental <=> root.confirm-cancel-rental;
                     rental-customer-index <=> root.rental-customer-index;
+                    rental-customer-search <=> root.rental-customer-search;
+                    rental-customer-picker-open <=> root.rental-customer-picker-open;
+                    rental-customer-matches: root.rental-customer-matches;
+                    rental-customer-name: root.rental-customer-name;
+                    rental-customer-phone: root.rental-customer-phone;
                     rental-pickup <=> root.rental-pickup;
                     rental-expected <=> root.rental-expected;
+                    rental-pickup-date <=> root.rental-pickup-date;
+                    rental-pickup-time <=> root.rental-pickup-time;
+                    rental-expected-date <=> root.rental-expected-date;
+                    rental-expected-time <=> root.rental-expected-time;
+                    rental-auto-now <=> root.rental-auto-now;
+                    rental-cal-open <=> root.rental-cal-open;
+                    rental-cal-title: root.rental-cal-title;
+                    rental-cal-days: root.rental-cal-days;
                     rental-discount <=> root.rental-discount;
                     rental-draft-item-index <=> root.rental-draft-item-index;
                     rental-draft-quantity <=> root.rental-draft-quantity;
@@ -863,7 +1002,15 @@ export component MainWindow inherits Window {
                     rental-pay-account-index <=> root.rental-pay-account-index;
 
                     search-rentals => { root.search-rentals(); }
+                    search-rental-customers => { root.search-rental-customers(); }
+                    select-rental-customer(index) => { root.select-rental-customer(index); }
                     rental-apply-period-preset(preset) => { root.rental-apply-period-preset(preset); }
+                    rental-datetime-edited => { root.rental-datetime-edited(); }
+                    rental-toggle-auto-now => { root.rental-toggle-auto-now(); }
+                    rental-cal-open-for(target) => { root.rental-cal-open-for(target); }
+                    rental-cal-nav(delta) => { root.rental-cal-nav(delta); }
+                    rental-cal-pick(date) => { root.rental-cal-pick(date); }
+                    rental-cal-today => { root.rental-cal-today(); }
                     new-rental => { root.new-rental(); }
                     select-rental(id) => { root.select-rental(id); }
                     rental-draft-add => { root.rental-draft-add(); }
@@ -995,11 +1142,20 @@ export component MainWindow inherits Window {
                     new-user-fullname <=> root.new-user-fullname;
                     new-user-password <=> root.new-user-password;
                     new-user-role-index <=> root.new-user-role-index;
+                    edit-user-id <=> root.edit-user-id;
+                    edit-user-username <=> root.edit-user-username;
+                    edit-user-fullname <=> root.edit-user-fullname;
+                    edit-user-password <=> root.edit-user-password;
+                    edit-user-role-index <=> root.edit-user-role-index;
+                    edit-user-version <=> root.edit-user-version;
+                    edit-user-active <=> root.edit-user-active;
+                    user-form-open <=> root.user-form-open;
 
                     create-backup => { root.create-backup(); }
                     prepare-restore => { root.prepare-restore(); }
                     refresh-users => { root.refresh-users(); }
                     create-user => { root.create-user(); }
+                    update-user => { root.update-user(); }
                     toggle-user(id, active, version) => { root.toggle-user(id, active, version); }
                 }
 

@@ -8,11 +8,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use gestao_comercial_protocol::{CreateUserRequest, Role, SetActiveRequest, UserDto};
+use chrono::Datelike;
+use gestao_comercial_protocol::{
+    CreateUserRequest, Role, SetActiveRequest, UpdateUserRequest, UserDto,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::api_client::{ApiClient, ConnectionState};
 use crate::application::reports::ReportTable;
+use crate::domain::value_objects::Money;
 use crate::infrastructure::config::AppConfig;
 use crate::infrastructure::database::Database;
 use crate::presentation::login::AuthenticatedSession;
@@ -21,14 +25,17 @@ use super::controller::cash_flow::{
     CashAccountForm, CashCategoryForm, CashMovementFilterForm, NewCashMovementForm,
 };
 use super::controller::logistics::{
-    DelivererForm, DeliveryView, DraftLine, NewDeliveryForm, RentalForm, RentalItemForm, RentalView,
+    calendar_month_grid, combine_datetime_parts, parse_br_date, shift_month, split_datetime_parts,
+    DelivererForm, DeliveryView, DraftLine, NewDeliveryForm, RentalForm, RentalItemForm,
+    RentalView,
 };
+use super::controller::pdv::{PdvCartLine, PdvPaymentLine};
 use super::controller::reports::{report_kind_options, report_row};
 use super::controller::{
     compose_street, split_street_parts, Controller, CustomerForm, ItemForm, OrderForm, OrderView,
     PaymentView, ProductForm, SaleView, StockAction,
 };
-use super::{DraftLineRow, MainWindow, UserRow};
+use super::{DraftLineRow, MainWindow, PdvCartRow, PdvPaymentRow, UserRow};
 
 /// Abre a janela principal em modo local autônomo.
 pub fn run(db: Database, config: AppConfig) -> Result<(), slint::PlatformError> {
@@ -52,6 +59,7 @@ pub fn run_with_session(
 
     wire_navigation(&ui, &controller);
     wire_dashboard(&ui, &controller);
+    wire_pdv(&ui, &controller);
     wire_products(&ui, &controller);
     wire_categories(&ui, &controller);
     wire_stock(&ui, &controller);
@@ -226,9 +234,61 @@ fn wire_multiuser(
                                 ui.set_new_user_username("".into());
                                 ui.set_new_user_fullname("".into());
                                 ui.set_new_user_password("".into());
+                                ui.set_user_form_open(false);
                                 show_message(
                                     &ui,
                                     &format!("Usuário '{}' criado com sucesso.", created.username),
+                                    false,
+                                );
+                                ui.invoke_refresh_users();
+                            }
+                            Err(err) => show_message(&ui, &err, true),
+                        }
+                    });
+                },
+            );
+        });
+    }
+
+    {
+        let client = session.client.clone();
+        let weak = ui.as_weak();
+        ui.on_update_user(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let id_str = ui.get_edit_user_id();
+            let Ok(user_id) = uuid::Uuid::parse_str(id_str.as_str()) else { return };
+            let role = match ui.get_edit_user_role_index() {
+                0 => Role::Admin,
+                1 => Role::Manager,
+                _ => Role::Operator,
+            };
+            let raw_pw = ui.get_edit_user_password().to_string();
+            let new_password = if raw_pw.trim().is_empty() {
+                None
+            } else {
+                Some(raw_pw)
+            };
+            let req = UpdateUserRequest {
+                full_name: ui.get_edit_user_fullname().to_string(),
+                role,
+                new_password,
+                expected_version: Some(i64::from(ui.get_edit_user_version())),
+            };
+            let c = client.clone();
+            let weak_ui = ui.as_weak();
+            spawn_async(
+                async move { c.update_user(user_id, &req).await },
+                move |outcome| {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = weak_ui.upgrade() else { return };
+                        match outcome {
+                            Ok(updated) => {
+                                ui.set_edit_user_id("".into());
+                                ui.set_edit_user_password("".into());
+                                ui.set_user_form_open(false);
+                                show_message(
+                                    &ui,
+                                    &format!("Usuário '{}' atualizado com sucesso.", updated.username),
                                     false,
                                 );
                                 ui.invoke_refresh_users();
@@ -259,7 +319,11 @@ fn wire_multiuser(
                         let Some(ui) = weak_ui.upgrade() else { return };
                         match outcome {
                             Ok(updated) => {
-                                let label = if updated.active { "ativado" } else { "desativado" };
+                                if ui.get_edit_user_id() == updated.id.to_string().as_str() {
+                                    ui.set_edit_user_active(updated.active);
+                                    ui.set_edit_user_version(updated.version as i32);
+                                }
+                                let label = if updated.active { "ativado" } else { "com acesso revogado" };
                                 show_message(
                                     &ui,
                                     &format!("Usuário '{}' {label}.", updated.username),
@@ -299,11 +363,17 @@ fn fetch_users_async(client: ApiClient, weak: slint::Weak<MainWindow>) {
 }
 
 fn user_dto_to_row(u: UserDto) -> UserRow {
+    let role_index = match u.role {
+        Role::Admin => 0,
+        Role::Manager => 1,
+        Role::Operator => 2,
+    };
     UserRow {
         id: u.id.to_string().into(),
         username: u.username.into(),
         full_name: u.full_name.into(),
         role: u.role.label().into(),
+        role_index,
         status: if u.active { "Ativo" } else { "Inativo" }.into(),
         active: u.active,
         version: u.version as i32,
@@ -424,7 +494,6 @@ fn wire_navigation(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 ui.set_page("orders".into());
                 refresh_or_report(&ui, &c);
                 clear_order_form(&ui);
-                ui.set_order_customer_matches(model(c.borrow().search_order_customers("")));
                 ui.set_order_tab(1);
             }
             "new-rental" => {
@@ -905,7 +974,6 @@ fn wire_orders(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         if let Some(ui) = weak.upgrade() {
             let _ = c.borrow_mut().load_lookups();
             clear_order_form(&ui);
-            ui.set_order_customer_matches(model(c.borrow().search_order_customers("")));
             ui.set_order_tab(1);
             show_message(&ui, "", false);
         }
@@ -934,6 +1002,10 @@ fn wire_orders(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_search_order_customers(move || {
         let Some(ui) = weak.upgrade() else { return };
         let query = ui.get_order_customer_search();
+        if !query.chars().any(|ch| ch.is_alphanumeric()) {
+            ui.set_order_customer_matches(model(Vec::new()));
+            return;
+        }
         let matches = c.borrow().search_order_customers(query.as_str());
         ui.set_order_customer_matches(model(matches));
     });
@@ -969,7 +1041,6 @@ fn wire_orders(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
                 {
                     let ctrl = c.borrow();
                     ui.set_customer_options(model(ctrl.customer_options()));
-                    ui.set_order_customer_matches(model(ctrl.search_order_customers("")));
                     apply_selected_order_customer(&ui, &ctrl, index, has_new_address);
                 }
                 show_message(&ui, &message, false);
@@ -1160,6 +1231,20 @@ fn wire_sales(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         ui.set_pay_notes("".into());
         ui.set_payment_tab(1);
         refresh_or_report(&ui, &c);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_print_sale_receipt(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let sale_id = ui.get_sale_id();
+        if sale_id.is_empty() {
+            return;
+        }
+        match c.borrow_mut().print_sale_receipt(sale_id.as_str(), None, None) {
+            Ok(msg) => show_message(&ui, &msg, false),
+            Err(error) => show_message(&ui, &error, true),
+        }
     });
 
     let weak = ui.as_weak();
@@ -1472,19 +1557,201 @@ fn wire_rentals(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         }
     });
 
+    let cal_ym: Rc<RefCell<(i32, u32)>> = {
+        let today = controller.borrow().now().date();
+        Rc::new(RefCell::new((today.year(), today.month())))
+    };
+
+    let sync_rental_combined = |ui: &MainWindow| {
+        let p = combine_datetime_parts(
+            ui.get_rental_pickup_date().as_str(),
+            ui.get_rental_pickup_time().as_str(),
+        );
+        let e = combine_datetime_parts(
+            ui.get_rental_expected_date().as_str(),
+            ui.get_rental_expected_time().as_str(),
+        );
+        ui.set_rental_pickup(p.into());
+        ui.set_rental_expected(e.into());
+    };
+
+    let refresh_calendar = |ui: &MainWindow, c: &Controller, ym: (i32, u32)| {
+        let today = c.now().date();
+        let target = ui.get_rental_cal_open();
+        let selected = if target == 1 {
+            parse_br_date(ui.get_rental_pickup_date().as_str())
+        } else {
+            parse_br_date(ui.get_rental_expected_date().as_str())
+        };
+        let (title, days) = calendar_month_grid(ym.0, ym.1, today, selected);
+        ui.set_rental_cal_title(title.into());
+        ui.set_rental_cal_days(model(days));
+    };
+
     let weak = ui.as_weak();
     let c = Rc::clone(controller);
     ui.on_rental_apply_period_preset(move |preset: SharedString| {
         let Some(ui) = weak.upgrade() else { return };
         let (pickup, expected) = c.borrow().rental_period_preset(preset.as_str());
+        let (pd, pt) = split_datetime_parts(&pickup);
+        let (ed, et) = split_datetime_parts(&expected);
+        ui.set_rental_pickup_date(pd.into());
+        ui.set_rental_pickup_time(pt.into());
+        ui.set_rental_expected_date(ed.into());
+        ui.set_rental_expected_time(et.into());
         ui.set_rental_pickup(pickup.as_str().into());
         ui.set_rental_expected(expected.as_str().into());
+        ui.set_rental_cal_open(0);
     });
 
     let weak = ui.as_weak();
+    ui.on_rental_datetime_edited(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        sync_rental_combined(&ui);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_rental_toggle_auto_now(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let next = !ui.get_rental_auto_now();
+        ui.set_rental_auto_now(next);
+        if next {
+            let now = c.borrow().now();
+            ui.set_rental_pickup_date(now.format("%d/%m/%Y").to_string().into());
+            ui.set_rental_pickup_time(now.format("%H:%M").to_string().into());
+            sync_rental_combined(&ui);
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let ym_ref = Rc::clone(&cal_ym);
+    ui.on_rental_cal_open_for(move |target: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_rental_cal_open() == target {
+            ui.set_rental_cal_open(0);
+            return;
+        }
+        ui.set_rental_cal_open(target);
+        let ctrl = c.borrow();
+        let seed_date = if target == 1 {
+            parse_br_date(ui.get_rental_pickup_date().as_str())
+        } else {
+            parse_br_date(ui.get_rental_expected_date().as_str())
+        }
+        .unwrap_or_else(|| ctrl.now().date());
+        let ym = (seed_date.year(), seed_date.month());
+        *ym_ref.borrow_mut() = ym;
+        refresh_calendar(&ui, &ctrl, ym);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let ym_ref = Rc::clone(&cal_ym);
+    ui.on_rental_cal_nav(move |delta: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        let next_ym = {
+            let mut ym = ym_ref.borrow_mut();
+            *ym = shift_month(ym.0, ym.1, delta);
+            *ym
+        };
+        refresh_calendar(&ui, &c.borrow(), next_ym);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_rental_cal_pick(move |date_str: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        match ui.get_rental_cal_open() {
+            1 => {
+                ui.set_rental_pickup_date(date_str);
+                if ui.get_rental_pickup_time().is_empty() {
+                    ui.set_rental_pickup_time("08:00".into());
+                }
+            }
+            2 => {
+                ui.set_rental_expected_date(date_str);
+                if ui.get_rental_expected_time().is_empty() {
+                    ui.set_rental_expected_time("18:00".into());
+                }
+            }
+            _ => {}
+        }
+        sync_rental_combined(&ui);
+        ui.set_rental_cal_open(0);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_rental_cal_today(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let today = c.borrow().now().date().format("%d/%m/%Y").to_string();
+        match ui.get_rental_cal_open() {
+            1 => {
+                ui.set_rental_pickup_date(today.into());
+                if ui.get_rental_pickup_time().is_empty() {
+                    ui.set_rental_pickup_time("08:00".into());
+                }
+            }
+            2 => {
+                ui.set_rental_expected_date(today.into());
+                if ui.get_rental_expected_time().is_empty() {
+                    ui.set_rental_expected_time("18:00".into());
+                }
+            }
+            _ => {}
+        }
+        sync_rental_combined(&ui);
+        ui.set_rental_cal_open(0);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_search_rental_customers(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let query = ui.get_rental_customer_search();
+        if !query.chars().any(|ch| ch.is_alphanumeric()) {
+            ui.set_rental_customer_matches(model(Vec::new()));
+            return;
+        }
+        let matches = c.borrow().search_order_customers(query.as_str());
+        ui.set_rental_customer_matches(model(matches));
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_select_rental_customer(move |index: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_rental_customer_index(index);
+        ui.set_rental_customer_picker_open(false);
+        ui.set_rental_customer_search("".into());
+        ui.set_rental_customer_matches(model(Vec::new()));
+        if let Some((name, phone, _)) = c.borrow().customer_order_info(index) {
+            ui.set_rental_customer_name(name.as_str().into());
+            ui.set_rental_customer_phone(phone.as_str().into());
+        } else {
+            ui.set_rental_customer_name("".into());
+            ui.set_rental_customer_phone("".into());
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
     ui.on_new_rental(move || {
         if let Some(ui) = weak.upgrade() {
             clear_rental_form(&ui);
+            let now = c.borrow().now();
+            if ui.get_rental_auto_now() {
+                ui.set_rental_pickup_date(now.format("%d/%m/%Y").to_string().into());
+                ui.set_rental_pickup_time(now.format("%H:%M").to_string().into());
+            } else {
+                ui.set_rental_pickup_date(now.format("%d/%m/%Y").to_string().into());
+                ui.set_rental_pickup_time("08:00".into());
+            }
+            ui.set_rental_expected_date(now.format("%d/%m/%Y").to_string().into());
+            ui.set_rental_expected_time("18:00".into());
+            sync_rental_combined(&ui);
+            ui.set_rental_customer_picker_open(true);
             ui.set_rental_tab(1);
             show_message(&ui, "", false);
         }
@@ -2284,6 +2551,13 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
     let page = ui.get_page();
 
     match page.as_str() {
+        "pdv" => {
+            let search = ui.get_pdv_product_search();
+            let cat_idx = ui.get_pdv_category_index();
+            ui.set_pdv_category_options(model(c.pdv_category_options()?));
+            ui.set_pdv_products(model(c.pdv_product_rows_filtered(search.as_str(), cat_idx)?));
+            ui.set_pdv_account_options(model(c.payment_account_options()?));
+        }
         "dashboard" => {
             ui.set_dash_cards(model(c.dashboard()?));
             let overview = c.dashboard_overview(
@@ -2376,7 +2650,12 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
             ui.set_customer_options(model(c.customer_options()));
             ui.set_product_options(model(c.product_options()));
             let customer_query = ui.get_order_customer_search();
-            ui.set_order_customer_matches(model(c.search_order_customers(customer_query.as_str())));
+            let customer_matches = if customer_query.chars().any(|ch| ch.is_alphanumeric()) {
+                c.search_order_customers(customer_query.as_str())
+            } else {
+                Vec::new()
+            };
+            ui.set_order_customer_matches(model(customer_matches));
             let search = ui.get_order_search();
             let status = ui.get_order_status_filter();
             ui.set_orders(model(c.order_rows_filtered(search.as_str(), status)?));
@@ -2577,6 +2856,7 @@ fn reset_confirmations(ui: &MainWindow) {
 fn page_for(key: &str) -> &'static str {
     match key {
         "dashboard" => "dashboard",
+        "pdv" => "pdv",
         "products" => "products",
         "categories" => "categories",
         "stock" => "stock",
@@ -2763,6 +3043,7 @@ fn apply_selected_order_customer(
     ui.set_order_customer_index(customer_index);
     ui.set_order_customer_picker_open(false);
     ui.set_order_customer_search("".into());
+    ui.set_order_customer_matches(model(Vec::new()));
     ui.set_order_error_customer("".into());
 
     if let Some((name, phone, address)) = controller.customer_order_info(customer_index) {
@@ -2855,6 +3136,7 @@ fn clear_order_form(ui: &MainWindow) {
     ui.set_order_customer_name("".into());
     ui.set_order_customer_phone("".into());
     ui.set_order_customer_search("".into());
+    ui.set_order_customer_matches(model(Vec::new()));
     ui.set_order_customer_picker_open(false);
     ui.set_order_customer_has_address(false);
     ui.set_order_quick_customer_open(false);
@@ -3006,8 +3288,18 @@ fn clear_rental_form(ui: &MainWindow) {
     ui.set_rental_lines(model(Vec::new()));
     ui.set_rental_line_options(model(Vec::new()));
     ui.set_rental_customer_index(-1);
+    ui.set_rental_customer_search("".into());
+    ui.set_rental_customer_picker_open(false);
+    ui.set_rental_customer_matches(model(Vec::new()));
+    ui.set_rental_customer_name("".into());
+    ui.set_rental_customer_phone("".into());
     ui.set_rental_pickup("".into());
     ui.set_rental_expected("".into());
+    ui.set_rental_pickup_date("".into());
+    ui.set_rental_pickup_time("".into());
+    ui.set_rental_expected_date("".into());
+    ui.set_rental_expected_time("".into());
+    ui.set_rental_cal_open(0);
     ui.set_rental_discount("0,00".into());
     ui.set_rental_draft(model(Vec::new()));
     ui.set_rental_draft_item_index(-1);
@@ -3175,4 +3467,342 @@ fn fill_cash_category_form(ui: &MainWindow, form: &CashCategoryForm) {
 
 fn clear_cash_category_form(ui: &MainWindow) {
     fill_cash_category_form(ui, &CashCategoryForm::default());
+}
+
+fn wire_pdv(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
+    let cart: Rc<RefCell<Vec<PdvCartLine>>> = Rc::new(RefCell::new(Vec::new()));
+    let payment_lines: Rc<RefCell<Vec<PdvPaymentLine>>> = Rc::new(RefCell::new(Vec::new()));
+    let last_receipt_meta: Rc<RefCell<(Option<i64>, Option<i64>)>> =
+        Rc::new(RefCell::new((None, None)));
+
+    let sync_pdv = |ui: &MainWindow,
+                    c: &Controller,
+                    lines: &[PdvCartLine],
+                    payments: &[PdvPaymentLine]| {
+        let rows: Vec<PdvCartRow> = lines
+            .iter()
+            .map(|line| PdvCartRow {
+                product_id: line.product_id.as_str().into(),
+                sku: line.sku.as_str().into(),
+                name: line.name.as_str().into(),
+                quantity: line.quantity as i32,
+                unit_price: Money::from_cents(line.unit_price_cents).to_string().into(),
+                line_total: Money::from_cents(line.line_total_cents()).to_string().into(),
+            })
+            .collect();
+        ui.set_pdv_cart(model(rows));
+
+        let pay_rows: Vec<PdvPaymentRow> = payments
+            .iter()
+            .map(|p| PdvPaymentRow {
+                method: p.method_label.as_str().into(),
+                account: p.account_label.as_str().into(),
+                amount: Money::from_cents(p.amount_cents).to_string().into(),
+            })
+            .collect();
+        ui.set_pdv_payment_lines(model(pay_rows));
+
+        let discount = ui.get_pdv_order_discount();
+        let tendered = ui.get_pdv_amount_tendered();
+        let method = ui.get_pdv_payment_method_index();
+        let totals = c.pdv_totals(lines, discount.as_str(), payments, tendered.as_str(), method);
+        ui.set_pdv_subtotal_text(totals.subtotal_text.into());
+        ui.set_pdv_discount_text(totals.discount_text.into());
+        ui.set_pdv_total_text(totals.total_text.into());
+        ui.set_pdv_paid_text(totals.paid_text.into());
+        ui.set_pdv_remaining_text(totals.remaining_text.into());
+        ui.set_pdv_change_text(totals.change_text.into());
+        ui.set_pdv_item_count(totals.item_count);
+    };
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_pdv_search_products(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let search = ui.get_pdv_product_search();
+        let cat_idx = ui.get_pdv_category_index();
+        match c.borrow_mut().pdv_product_rows_filtered(search.as_str(), cat_idx) {
+            Ok(rows) => {
+                ui.set_pdv_products(model(rows));
+                show_message(&ui, "", false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_add_product(move |product_id: SharedString| {
+        let Some(ui) = weak.upgrade() else { return };
+        let line = match c.borrow_mut().pdv_cart_line_for_product(product_id.as_str()) {
+            Ok(line) => line,
+            Err(error) => {
+                show_message(&ui, &error, true);
+                return;
+            }
+        };
+        {
+            let mut lines = cart_ref.borrow_mut();
+            if let Some(existing) = lines.iter_mut().find(|item| item.product_id == line.product_id) {
+                if existing.quantity >= existing.max_stock {
+                    show_message(
+                        &ui,
+                        &format!(
+                            "Quantidade máxima em estoque atingida para \"{}\".",
+                            existing.name
+                        ),
+                        true,
+                    );
+                    return;
+                }
+                existing.quantity += 1;
+            } else {
+                lines.push(line);
+            }
+        }
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+        show_message(&ui, "", false);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_increment_item(move |idx: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut lines = cart_ref.borrow_mut();
+            if let Some(item) = lines.get_mut(idx as usize) {
+                if item.quantity >= item.max_stock {
+                    show_message(
+                        &ui,
+                        &format!("Estoque máximo ({}) atingido para \"{}\".", item.max_stock, item.name),
+                        true,
+                    );
+                    return;
+                }
+                item.quantity += 1;
+            }
+        }
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+        show_message(&ui, "", false);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_decrement_item(move |idx: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut lines = cart_ref.borrow_mut();
+            let index = idx as usize;
+            if let Some(item) = lines.get_mut(index) {
+                if item.quantity > 1 {
+                    item.quantity -= 1;
+                } else {
+                    lines.remove(index);
+                }
+            }
+        }
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_remove_item(move |idx: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut lines = cart_ref.borrow_mut();
+            let index = idx as usize;
+            if index < lines.len() {
+                lines.remove(index);
+            }
+        }
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_clear_cart(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        cart_ref.borrow_mut().clear();
+        pay_ref.borrow_mut().clear();
+        ui.set_pdv_order_discount("".into());
+        ui.set_pdv_amount_tendered("".into());
+        ui.set_pdv_notes("".into());
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+        show_message(&ui, "", false);
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_add_payment(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let method_idx = ui.get_pdv_payment_method_index();
+        let account_idx = ui.get_pdv_account_index();
+        let account_options = ui.get_pdv_account_options();
+        let account_label = account_options
+            .row_data(account_idx as usize)
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "Caixa padrão".to_owned());
+        let amount_str = ui.get_pdv_amount_tendered();
+        let discount_str = ui.get_pdv_order_discount();
+
+        let remaining_cents = {
+            let lines = cart_ref.borrow();
+            let pays = pay_ref.borrow();
+            c.borrow()
+                .pdv_totals(&lines, discount_str.as_str(), &pays, amount_str.as_str(), method_idx)
+                .remaining_cents
+        };
+
+        let built = c.borrow_mut().pdv_build_payment_line(
+            method_idx,
+            account_idx,
+            &account_label,
+            amount_str.as_str(),
+            remaining_cents,
+        );
+        match built {
+            Ok(line) => {
+                pay_ref.borrow_mut().push(line);
+                ui.set_pdv_amount_tendered("".into());
+                sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+                show_message(&ui, "", false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_remove_payment(move |idx: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut pays = pay_ref.borrow_mut();
+            let index = idx as usize;
+            if index < pays.len() {
+                pays.remove(index);
+            }
+        }
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_pdv_search_customers(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let query = ui.get_pdv_customer_search();
+        let matches = c.borrow().search_pdv_customers(query.as_str());
+        ui.set_pdv_customer_matches(model(matches));
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_pdv_select_customer(move |index: i32| {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_pdv_customer_index(index);
+        ui.set_pdv_customer_picker_open(false);
+        ui.set_pdv_customer_search("".into());
+        ui.set_pdv_customer_matches(model(Vec::new()));
+        let (name, phone) = c.borrow().pdv_customer_info(index);
+        ui.set_pdv_customer_name(name.into());
+        ui.set_pdv_customer_phone(phone.into());
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    ui.on_pdv_totals_changed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let cart_ref = Rc::clone(&cart);
+    let pay_ref = Rc::clone(&payment_lines);
+    let meta_ref = Rc::clone(&last_receipt_meta);
+    ui.on_pdv_checkout(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let customer_idx = ui.get_pdv_customer_index();
+        let discount = ui.get_pdv_order_discount();
+        let method_idx = ui.get_pdv_payment_method_index();
+        let tendered = ui.get_pdv_amount_tendered();
+        let account_idx = ui.get_pdv_account_index();
+        let notes = ui.get_pdv_notes();
+
+        let outcome = {
+            let lines = cart_ref.borrow();
+            let pays = pay_ref.borrow();
+            c.borrow_mut().pdv_checkout(
+                customer_idx,
+                &lines,
+                discount.as_str(),
+                &pays,
+                method_idx,
+                tendered.as_str(),
+                account_idx,
+                notes.as_str(),
+            )
+        };
+
+        match outcome {
+            Ok(feedback) => {
+                *meta_ref.borrow_mut() = (
+                    Some(feedback.amount_tendered_cents),
+                    Some(feedback.change_due_cents),
+                );
+                ui.set_pdv_last_sale_id(feedback.sale_id.into());
+                ui.set_pdv_last_sale_number(feedback.sale_number.into());
+                ui.set_pdv_last_receipt_text(feedback.receipt_text.into());
+                cart_ref.borrow_mut().clear();
+                pay_ref.borrow_mut().clear();
+                ui.set_pdv_customer_index(0);
+                ui.set_pdv_customer_name("Consumidor Final (Avulso)".into());
+                ui.set_pdv_customer_phone("".into());
+                ui.set_pdv_customer_search("".into());
+                ui.set_pdv_customer_picker_open(false);
+                ui.set_pdv_customer_matches(model(Vec::new()));
+                ui.set_pdv_order_discount("".into());
+                ui.set_pdv_amount_tendered("".into());
+                ui.set_pdv_notes("".into());
+                sync_pdv(&ui, &c.borrow(), &cart_ref.borrow(), &pay_ref.borrow());
+                refresh_or_report(&ui, &c);
+                show_message(&ui, &feedback.message, false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    let meta_ref = Rc::clone(&last_receipt_meta);
+    ui.on_pdv_print_last_receipt(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let sale_id = ui.get_pdv_last_sale_id();
+        if sale_id.is_empty() {
+            return;
+        }
+        let (tendered_cents, change_cents) = *meta_ref.borrow();
+        match c
+            .borrow_mut()
+            .print_sale_receipt(sale_id.as_str(), tendered_cents, change_cents)
+        {
+            Ok(msg) => show_message(&ui, &msg, false),
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
 }

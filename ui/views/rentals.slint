@@ -1,10 +1,10 @@
 import { ScrollView } from "std-widgets.slint";
 import {
-    RentalRow, RentalLineRow, DraftLineRow, PaymentRow, Theme, FormInput,
+    RentalRow, RentalLineRow, DraftLineRow, PaymentRow, CalendarDay, OrderCustomerOption, Theme, FormInput,
     FormChoice, BlockHeader, Card, SectionTitle, HelpLabel, ActionButton,
     LinkButton, ListRow, TableHead, ConfirmDangerButton, NoticeBox,
     StatusBadge, ChipButton, RefreshButton, CountPill, RowActionButton,
-    EmptyState, SegmentedTabs
+    EmptyState, SegmentedTabs, VectorIcon
 } from "../components.slint";
 
 export component RentalsView inherits VerticalLayout {
@@ -30,8 +30,21 @@ export component RentalsView inherits VerticalLayout {
     in property <bool> rental-is-closed: false;
     in-out property <bool> confirm-cancel-rental: false;
     in-out property <int> rental-customer-index: -1;
+    in-out property <string> rental-customer-search: "";
+    in-out property <bool> rental-customer-picker-open: false;
+    in property <[OrderCustomerOption]> rental-customer-matches: [];
+    in property <string> rental-customer-name: "";
+    in property <string> rental-customer-phone: "";
     in-out property <string> rental-pickup: "";
     in-out property <string> rental-expected: "";
+    in-out property <string> rental-pickup-date: "";
+    in-out property <string> rental-pickup-time: "";
+    in-out property <string> rental-expected-date: "";
+    in-out property <string> rental-expected-time: "";
+    in-out property <bool> rental-auto-now: true;
+    in-out property <int> rental-cal-open: 0;
+    in property <string> rental-cal-title: "";
+    in property <[CalendarDay]> rental-cal-days: [];
     in-out property <string> rental-discount: "0,00";
     in-out property <int> rental-draft-item-index: -1;
     in-out property <string> rental-draft-quantity: "1";
@@ -48,7 +61,15 @@ export component RentalsView inherits VerticalLayout {
     in-out property <int> rental-pay-account-index: 0;
 
     callback search-rentals();
+    callback search-rental-customers();
+    callback select-rental-customer(int);
     callback rental-apply-period-preset(string);
+    callback rental-datetime-edited();
+    callback rental-toggle-auto-now();
+    callback rental-cal-open-for(int);
+    callback rental-cal-nav(int);
+    callback rental-cal-pick(string);
+    callback rental-cal-today();
     callback new-rental();
     callback select-rental(string);
     callback rental-draft-add();
@@ -65,15 +86,30 @@ export component RentalsView inherits VerticalLayout {
 
     // ---------- Cabeçalho ----------
     HorizontalLayout {
-        spacing: 10px;
+        spacing: 12px;
         vertical-stretch: 0;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: Theme.sidebar;
+            VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "rentals";
+                size: 20px;
+                tint: #ffffff;
+            }
+        }
 
         VerticalLayout {
             horizontal-stretch: 1;
+            alignment: center;
             spacing: 2px;
 
-            Text { text: "Locações"; font-size: 24px; font-weight: 700; color: Theme.text; }
-            Text { text: "Reservas por período, retiradas, devoluções e pagamentos"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+            Text { text: "Locações"; font-size: 22px; font-weight: 700; color: Theme.text; }
+            Text { text: "Reserve por período, defina retirada, devolução e pagamentos"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
         }
 
         if root.rental-tab == 0 : VerticalLayout {
@@ -224,56 +260,414 @@ export component RentalsView inherits VerticalLayout {
                     if root.rental-id == "" : VerticalLayout {
                         spacing: 14px;
 
-                        // Bloco 1: Cliente e período
+                        // Banner informativo superior
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: #c7d9fc;
+                            background: Theme.primary-soft;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                VectorIcon {
+                                    y: (parent.height - self.height) / 2;
+                                    name: "info";
+                                    size: 16px;
+                                    tint: Theme.primary;
+                                }
+                                Text {
+                                    text: "Preencha as informações abaixo para criar uma locação.";
+                                    font-size: 12.5px;
+                                    font-weight: 500;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        // Bloco 1: Cliente e período (3 colunas alinhadas à referência)
                         Card {
                             VerticalLayout {
-                                padding: 18px;
+                                padding: 16px;
                                 spacing: 12px;
 
-                                BlockHeader {
-                                    icon: "1";
-                                    title: "Cliente e período da locação";
-                                    subtitle: "Selecione o cliente, defina o período de retirada/devolução e eventual desconto.";
-                                }
-
                                 HorizontalLayout {
                                     spacing: 14px;
+
+                                    // Coluna esquerda: Cliente e Desconto
                                     VerticalLayout {
-                                        horizontal-stretch: 2;
-                                        spacing: 5px;
-                                        HelpLabel { label: "Cliente *"; help: "Quem está alugando. Cadastre o cliente na tela Clientes se ainda não existir."; }
-                                        FormChoice { model: root.customer-options; current-index <=> root.rental-customer-index; }
+                                        horizontal-stretch: 13;
+                                        spacing: 10px;
+
+                                        BlockHeader {
+                                            icon: "1";
+                                            title: "Cliente e período da locação";
+                                            subtitle: "Informe o cliente e o período desejado para a locação.";
+                                        }
+
+                                        VerticalLayout {
+                                            spacing: 5px;
+                                            HelpLabel { label: "Cliente *"; help: "Quem está alugando. Digite o nome ou telefone para filtrar os clientes cadastrados."; }
+
+                                            if root.rental-customer-index >= 0 && !root.rental-customer-picker-open : Rectangle {
+                                                height: 40px;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                background: Theme.surface-header;
+
+                                                HorizontalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 8px;
+                                                    spacing: 8px;
+
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        alignment: center;
+                                                        Text { text: root.rental-customer-name; font-size: 13px; font-weight: 700; color: Theme.text; overflow: elide; }
+                                                        if root.rental-customer-phone != "" : Text { text: root.rental-customer-phone; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                                                    }
+
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        RowActionButton {
+                                                            text: "Trocar";
+                                                            clicked => {
+                                                                root.rental-customer-picker-open = true;
+                                                                root.rental-customer-search = "";
+                                                                root.search-rental-customers();
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if root.rental-customer-index < 0 || root.rental-customer-picker-open : VerticalLayout {
+                                                spacing: 6px;
+
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    FormInput {
+                                                        horizontal-stretch: 1;
+                                                        min-width: 0px;
+                                                        placeholder-text: "Digite o nome ou telefone do cliente...";
+                                                        text <=> root.rental-customer-search;
+                                                        edited => {
+                                                            root.rental-customer-picker-open = true;
+                                                            root.search-rental-customers();
+                                                        }
+                                                    }
+                                                    if root.rental-customer-index >= 0 : ActionButton {
+                                                        text: "Manter";
+                                                        clicked => { root.rental-customer-picker-open = false; }
+                                                    }
+                                                }
+
+                                                if root.rental-customer-search != "" : Rectangle {
+                                                    border-radius: 8px;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    background: Theme.surface;
+                                                    height: root.rental-customer-matches.length == 0
+                                                        ? 40px
+                                                        : min(132px, root.rental-customer-matches.length * 36px + 8px);
+
+                                                    ScrollView {
+                                                        width: parent.width;
+                                                        height: parent.height;
+
+                                                        VerticalLayout {
+                                                            padding: 4px;
+                                                            spacing: 2px;
+
+                                                            if root.rental-customer-matches.length == 0 : Text {
+                                                                text: "Nenhum cliente encontrado para a busca.";
+                                                                font-size: 12px;
+                                                                color: Theme.text-muted;
+                                                                horizontal-alignment: center;
+                                                                vertical-alignment: center;
+                                                                height: 32px;
+                                                            }
+
+                                                            for opt in root.rental-customer-matches : ListRow {
+                                                                height: 34px;
+                                                                selected: opt.index == root.rental-customer-index;
+                                                                clicked => { root.select-rental-customer(opt.index); }
+
+                                                                HorizontalLayout {
+                                                                    width: parent.width;
+                                                                    height: parent.height;
+                                                                    padding-left: 10px;
+                                                                    padding-right: 10px;
+                                                                    spacing: 8px;
+                                                                    Text { text: opt.name; font-size: 12.5px; font-weight: 600; color: Theme.text; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; }
+                                                                    Text { text: opt.phone; font-size: 11.5px; color: Theme.text-muted; horizontal-stretch: 1; vertical-alignment: center; }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            spacing: 5px;
+                                            HelpLabel { label: "Desconto (R$)"; help: "Desconto em reais sobre o total da locação. Deixe 0,00 se não houver."; }
+                                            FormInput { placeholder-text: "0,00"; text <=> root.rental-discount; }
+                                        }
                                     }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 5px;
-                                        HelpLabel { label: "Desconto (R$)"; help: "Desconto em reais sobre o total da locação. Deixe 0,00 se não houver."; }
-                                        FormInput { placeholder-text: "0,00"; text <=> root.rental-discount; }
+
+                                    // Coluna do meio: Início da Locação
+                                    Rectangle {
+                                        horizontal-stretch: 10;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: root.rental-cal-open == 1 ? Theme.primary : Theme.border;
+                                        background: Theme.surface;
+
+                                        VerticalLayout {
+                                            padding: 14px;
+                                            spacing: 10px;
+
+                                            Text { text: "Início da Locação"; font-size: 13px; font-weight: 700; color: Theme.text; }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 4px;
+                                                    Text { text: "Data de início *"; font-size: 11.5px; font-weight: 600; color: Theme.text; }
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        FormInput {
+                                                            horizontal-stretch: 1;
+                                                            min-width: 96px;
+                                                            placeholder-text: "dd/mm/aaaa";
+                                                            text <=> root.rental-pickup-date;
+                                                            edited => { root.rental-datetime-edited(); }
+                                                        }
+                                                        Rectangle {
+                                                            width: 36px;
+                                                            height: 36px;
+                                                            border-radius: 7px;
+                                                            border-width: 1px;
+                                                            border-color: root.rental-cal-open == 1 ? Theme.primary : Theme.border;
+                                                            background: root.rental-cal-open == 1 ? Theme.primary-soft
+                                                                : (cal1-touch.has-hover ? Theme.surface-hover : Theme.surface);
+                                                            cal1-touch := TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => { root.rental-cal-open-for(1); }
+                                                            }
+                                                            VectorIcon {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                name: "calendar";
+                                                                size: 16px;
+                                                                tint: root.rental-cal-open == 1 ? Theme.primary : Theme.text-muted;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                VerticalLayout {
+                                                    width: 90px;
+                                                    spacing: 4px;
+                                                    Text { text: "Hora de início *"; font-size: 11.5px; font-weight: 600; color: Theme.text; }
+                                                    FormInput {
+                                                        width: 100%;
+                                                        min-width: 0px;
+                                                        placeholder-text: "08:00";
+                                                        text <=> root.rental-pickup-time;
+                                                        edited => { root.rental-datetime-edited(); }
+                                                    }
+                                                }
+                                            }
+
+                                            // Checkbox "Definir automaticamente para a hora atual"
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Rectangle {
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    y: 2px;
+                                                    border-radius: 4px;
+                                                    border-width: 1px;
+                                                    border-color: root.rental-auto-now ? Theme.primary : Theme.border;
+                                                    background: root.rental-auto-now ? Theme.primary : Theme.surface;
+                                                    auto-touch := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.rental-toggle-auto-now(); }
+                                                    }
+                                                    if root.rental-auto-now : VectorIcon {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        name: "check";
+                                                        size: 11px;
+                                                        tint: #ffffff;
+                                                    }
+                                                }
+                                                Text {
+                                                    text: "Definir automaticamente para a hora atual";
+                                                    font-size: 11px;
+                                                    color: Theme.text-muted;
+                                                    wrap: word-wrap;
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Coluna direita: Término da Locação
+                                    Rectangle {
+                                        horizontal-stretch: 10;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: root.rental-cal-open == 2 ? Theme.primary : Theme.border;
+                                        background: Theme.surface;
+
+                                        VerticalLayout {
+                                            padding: 14px;
+                                            spacing: 10px;
+
+                                            Text { text: "Término da Locação"; font-size: 13px; font-weight: 700; color: Theme.text; }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 4px;
+                                                    Text { text: "Data de término *"; font-size: 11.5px; font-weight: 600; color: Theme.text; }
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        FormInput {
+                                                            horizontal-stretch: 1;
+                                                            min-width: 96px;
+                                                            placeholder-text: "dd/mm/aaaa";
+                                                            text <=> root.rental-expected-date;
+                                                            edited => { root.rental-datetime-edited(); }
+                                                        }
+                                                        Rectangle {
+                                                            width: 36px;
+                                                            height: 36px;
+                                                            border-radius: 7px;
+                                                            border-width: 1px;
+                                                            border-color: root.rental-cal-open == 2 ? Theme.primary : Theme.border;
+                                                            background: root.rental-cal-open == 2 ? Theme.primary-soft
+                                                                : (cal2-touch.has-hover ? Theme.surface-hover : Theme.surface);
+                                                            cal2-touch := TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => { root.rental-cal-open-for(2); }
+                                                            }
+                                                            VectorIcon {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                name: "calendar";
+                                                                size: 16px;
+                                                                tint: root.rental-cal-open == 2 ? Theme.primary : Theme.text-muted;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                VerticalLayout {
+                                                    width: 90px;
+                                                    spacing: 4px;
+                                                    Text { text: "Hora de término *"; font-size: 11.5px; font-weight: 600; color: Theme.text; }
+                                                    FormInput {
+                                                        width: 100%;
+                                                        min-width: 0px;
+                                                        placeholder-text: "18:00";
+                                                        text <=> root.rental-expected-time;
+                                                        edited => { root.rental-datetime-edited(); }
+                                                    }
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                ChipButton { text: "Hoje"; clicked => { root.rental-apply-period-preset("today"); } }
+                                                ChipButton { text: "Amanhã"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
+                                                ChipButton { text: "+24h"; clicked => { root.rental-apply-period-preset("24h"); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
+                                        }
                                     }
                                 }
 
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: "Atalhos de período:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                    ChipButton { text: "Hoje (08h → 18h)"; clicked => { root.rental-apply-period-preset("today"); } }
-                                    ChipButton { text: "Amanhã (08h → 18h)"; clicked => { root.rental-apply-period-preset("tomorrow"); } }
-                                    ChipButton { text: "Próximas 24h"; clicked => { root.rental-apply-period-preset("24h"); } }
-                                    Rectangle { horizontal-stretch: 1; }
-                                }
+                                // Seletor de calendário interativo (abre ao clicar no ícone de calendário)
+                                if root.rental-cal-open != 0 : HorizontalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 310px;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: Theme.primary;
+                                        background: Theme.surface;
 
-                                HorizontalLayout {
-                                    spacing: 14px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 5px;
-                                        HelpLabel { label: "Retirada *"; help: "Data e hora em que o cliente leva os itens. Formato: dd/mm/aaaa hh:mm."; }
-                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-pickup; }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 5px;
-                                        HelpLabel { label: "Devolução prevista *"; help: "Data e hora combinadas para devolver. Após este horário, aparece como atrasada."; }
-                                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.rental-expected; }
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            spacing: 8px;
+
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                RowActionButton { text: "<"; clicked => { root.rental-cal-nav(-1); } }
+                                                Text {
+                                                    text: root.rental-cal-title;
+                                                    horizontal-stretch: 1;
+                                                    font-size: 13px;
+                                                    font-weight: 700;
+                                                    color: Theme.text;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                                RowActionButton { text: ">"; clicked => { root.rental-cal-nav(1); } }
+                                                RowActionButton { text: "Hoje"; clicked => { root.rental-cal-today(); } }
+                                                RowActionButton { text: "×"; clicked => { root.rental-cal-open = 0; } }
+                                            }
+
+                                            HorizontalLayout {
+                                                for wd in ["D", "S", "T", "Q", "Q", "S", "S"] : Text {
+                                                    text: wd;
+                                                    horizontal-stretch: 1;
+                                                    font-size: 11px;
+                                                    font-weight: 700;
+                                                    color: Theme.text-muted;
+                                                    horizontal-alignment: center;
+                                                }
+                                            }
+
+                                            for wk in [0, 1, 2, 3, 4, 5] : HorizontalLayout {
+                                                spacing: 2px;
+                                                for col in [0, 1, 2, 3, 4, 5, 6] : Rectangle {
+                                                    height: 28px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 6px;
+                                                    background: root.rental-cal-days[wk * 7 + col].is-selected ? Theme.primary
+                                                        : (root.rental-cal-days[wk * 7 + col].is-today ? Theme.primary-soft
+                                                        : (day-touch.has-hover ? Theme.surface-hover : transparent));
+
+                                                    day-touch := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.rental-cal-pick(root.rental-cal-days[wk * 7 + col].date-str); }
+                                                    }
+
+                                                    Text {
+                                                        text: root.rental-cal-days[wk * 7 + col].day-text;
+                                                        font-size: 12px;
+                                                        font-weight: root.rental-cal-days[wk * 7 + col].is-selected || root.rental-cal-days[wk * 7 + col].is-today ? 700 : 500;
+                                                        color: root.rental-cal-days[wk * 7 + col].is-selected ? #ffffff
+                                                            : (root.rental-cal-days[wk * 7 + col].in-month ? Theme.text : Theme.text-disabled);
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -288,11 +682,11 @@ export component RentalsView inherits VerticalLayout {
                                 BlockHeader {
                                     icon: "2";
                                     title: "Itens da locação";
-                                    subtitle: "Adicione os itens desejados; a disponibilidade é conferida para o período informado.";
+                                    subtitle: "Adicione os itens que serão locados para o cliente.";
                                 }
 
                                 HorizontalLayout {
-                                    spacing: 14px;
+                                    spacing: 12px;
                                     VerticalLayout {
                                         horizontal-stretch: 3;
                                         spacing: 5px;
@@ -300,28 +694,40 @@ export component RentalsView inherits VerticalLayout {
                                         FormChoice { model: root.rental-item-options; current-index <=> root.rental-draft-item-index; }
                                     }
                                     VerticalLayout {
-                                        horizontal-stretch: 1;
+                                        width: 110px;
                                         spacing: 5px;
                                         HelpLabel { label: "Quantidade *"; help: "Quantas unidades desse item. Exemplo: 30."; }
-                                        FormInput { placeholder-text: "Ex.: 10"; text <=> root.rental-draft-quantity; }
+                                        FormInput { width: 100%; min-width: 0px; placeholder-text: "1"; text <=> root.rental-draft-quantity; }
                                     }
                                     VerticalLayout {
-                                        horizontal-stretch: 1;
+                                        width: 155px;
                                         spacing: 5px;
                                         HelpLabel { label: "Valor unitário (R$)"; help: "Deixe em branco para usar o valor da tabela do item."; }
-                                        FormInput { placeholder-text: "Valor tabela"; text <=> root.rental-draft-price; }
+                                        FormInput { width: 100%; min-width: 0px; placeholder-text: "0,00"; text <=> root.rental-draft-price; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: end;
+                                        ActionButton { text: "+ Adicionar Item"; clicked => { root.rental-draft-add(); } }
                                     }
                                 }
 
-                                HorizontalLayout {
-                                    ActionButton { text: "+ Adicionar à locação"; clicked => { root.rental-draft-add(); } }
-                                    Rectangle { horizontal-stretch: 1; }
-                                }
-
-                                if root.rental-draft.length == 0 : Text {
-                                    text: "Nenhum item incluído ainda. Selecione um item acima e clique em \"+ Adicionar à locação\".";
-                                    font-size: 12px;
-                                    color: Theme.text-muted;
+                                if root.rental-draft.length == 0 : Rectangle {
+                                    height: 62px;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface-header;
+                                    Text {
+                                        width: parent.width - 24px;
+                                        x: 12px;
+                                        height: parent.height;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        text: "Nenhum item adicionado ainda. Selecione um item acima e clique em \"+ Adicionar Item\".";
+                                    }
                                 }
 
                                 for line in root.rental-draft : ListRow {
@@ -354,7 +760,7 @@ export component RentalsView inherits VerticalLayout {
                                 vertical-alignment: center;
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            ActionButton { text: "Criar locação  →"; primary: true; clicked => { root.rental-create(); } }
+                            ActionButton { text: "✓ Criar Locação"; primary: true; clicked => { root.rental-create(); } }
                         }
                     }
 

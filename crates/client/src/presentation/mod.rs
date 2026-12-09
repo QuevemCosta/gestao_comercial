@@ -8,6 +8,7 @@ pub mod app;
 pub mod controller;
 pub mod format;
 pub mod login;
+pub mod receipt;
 
 slint::include_modules!();
 

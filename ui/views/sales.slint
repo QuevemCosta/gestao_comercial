@@ -31,6 +31,7 @@ export component SalesView inherits VerticalLayout {
     callback cancel-sale();
     callback open-sale-payment();
     callback open-sale-delivery();
+    callback print-sale-receipt();
 
     vertical-stretch: 1;
     spacing: 14px;
@@ -285,6 +286,10 @@ export component SalesView inherits VerticalLayout {
                         if root.sale-can-complete : ActionButton {
                             text: "Marcar como concluída";
                             clicked => { root.complete-sale(); }
+                        }
+                        ActionButton {
+                            text: "Imprimir recibo";
+                            clicked => { root.print-sale-receipt(); }
                         }
                         Rectangle { horizontal-stretch: 1; }
                     }

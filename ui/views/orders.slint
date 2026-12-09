@@ -474,7 +474,7 @@ export component OrdersView inherits VerticalLayout {
                                     }
 
                                     // Lista de resultados filtrados
-                                    Rectangle {
+                                    if root.order-customer-search != "" : Rectangle {
                                         border-radius: 8px;
                                         border-width: 1px;
                                         border-color: Theme.border;

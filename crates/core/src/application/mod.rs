@@ -5,6 +5,7 @@ pub mod customers;
 pub mod deliveries;
 pub mod error;
 pub mod orders;
+pub mod pdv;
 pub mod rentals;
 pub mod reports;
 pub mod sales;

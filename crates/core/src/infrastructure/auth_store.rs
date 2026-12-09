@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::application::error::AppError;
 use crate::domain::user::{Actor, User};
+use crate::domain::validation::required_text;
 
 use super::sqlite_helpers::{format_dt, invalid_value, map_error, parse_dt, parse_uuid};
 
@@ -181,6 +182,80 @@ pub fn set_user_active(
         )
         .map_err(map_error)?;
     }
+    let user = tx
+        .query_row(
+            "SELECT id, username, full_name, role, active, version, created_at, updated_at \
+             FROM users WHERE id = ?1",
+            params![user_id.to_string()],
+            row_to_user,
+        )
+        .map_err(map_error)?;
+    tx.commit().map_err(map_error)?;
+    Ok(user)
+}
+
+/// Atualiza nome completo, perfil e opcionalmente a senha do usuário (revogando sessões quando a senha muda).
+#[allow(clippy::too_many_arguments)]
+pub fn update_user(
+    conn: &mut Connection,
+    user_id: Uuid,
+    full_name: &str,
+    role: Role,
+    new_password: Option<&str>,
+    keep_raw_token: Option<&str>,
+    expected_version: Option<i64>,
+    now: NaiveDateTime,
+) -> Result<User, AppError> {
+    let full_name = required_text("nome completo", full_name)?;
+    let password_hash = match new_password.map(str::trim).filter(|pw| !pw.is_empty()) {
+        Some(pw) => Some(hash_password(pw)?),
+        None => None,
+    };
+
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(map_error)?;
+    if let Some(expected) = expected_version {
+        ensure_version(&tx, "users", user_id, expected)?;
+    }
+    let now_str = format_dt(now);
+    let changed = tx
+        .execute(
+            "UPDATE users SET full_name = ?2, role = ?3, version = version + 1, updated_at = ?4 WHERE id = ?1",
+            params![user_id.to_string(), full_name, role.as_str(), now_str],
+        )
+        .map_err(map_error)?;
+    if changed != 1 {
+        return Err(AppError::NotFound("usuário"));
+    }
+
+    if let Some(new_hash) = password_hash {
+        tx.execute(
+            "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+            params![user_id.to_string(), new_hash],
+        )
+        .map_err(map_error)?;
+        match keep_raw_token {
+            Some(raw) => {
+                let keep_hash = hash_token(raw);
+                tx.execute(
+                    "UPDATE sessions SET revoked_at = ?2 \
+                     WHERE user_id = ?1 AND revoked_at IS NULL AND token_hash <> ?3",
+                    params![user_id.to_string(), now_str, keep_hash],
+                )
+                .map_err(map_error)?;
+            }
+            None => {
+                tx.execute(
+                    "UPDATE sessions SET revoked_at = ?2 \
+                     WHERE user_id = ?1 AND revoked_at IS NULL",
+                    params![user_id.to_string(), now_str],
+                )
+                .map_err(map_error)?;
+            }
+        }
+    }
+
     let user = tx
         .query_row(
             "SELECT id, username, full_name, role, active, version, created_at, updated_at \

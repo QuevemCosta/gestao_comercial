@@ -22,12 +22,20 @@ export component SettingsView inherits ScrollView {
     in-out property <string> new-user-fullname: "";
     in-out property <string> new-user-password: "";
     in-out property <int> new-user-role-index: 2;
-    property <bool> user-form-open: false;
+    in-out property <string> edit-user-id: "";
+    in-out property <string> edit-user-username: "";
+    in-out property <string> edit-user-fullname: "";
+    in-out property <string> edit-user-password: "";
+    in-out property <int> edit-user-role-index: 2;
+    in-out property <int> edit-user-version: 1;
+    in-out property <bool> edit-user-active: true;
+    in-out property <bool> user-form-open: false;
 
     callback create-backup();
     callback prepare-restore();
     callback refresh-users();
     callback create-user();
+    callback update-user();
     callback toggle-user(string, bool, int);
 
     vertical-stretch: 1;
@@ -142,7 +150,15 @@ export component SettingsView inherits ScrollView {
                         ActionButton {
                             text: root.user-form-open ? "← Voltar para lista" : "+ Novo Usuário";
                             primary: !root.user-form-open;
-                            clicked => { root.user-form-open = !root.user-form-open; }
+                            clicked => {
+                                if root.user-form-open {
+                                    root.user-form-open = false;
+                                    root.edit-user-id = "";
+                                } else {
+                                    root.edit-user-id = "";
+                                    root.user-form-open = true;
+                                }
+                            }
                         }
                     }
                     if !root.user-form-open : VerticalLayout {
@@ -150,7 +166,7 @@ export component SettingsView inherits ScrollView {
                         RefreshButton { clicked => { root.refresh-users(); } }
                     }
                 }
-                if root.user-form-open : VerticalLayout {
+                if root.user-form-open && root.edit-user-id == "" : VerticalLayout {
                     spacing: 10px;
                     HorizontalLayout {
                         spacing: 10px;
@@ -189,10 +205,62 @@ export component SettingsView inherits ScrollView {
                         ActionButton {
                             text: "Criar usuário";
                             primary: true;
-                            clicked => {
-                                root.create-user();
-                                root.user-form-open = false;
+                            clicked => { root.create-user(); }
+                        }
+                    }
+                }
+                if root.user-form-open && root.edit-user-id != "" : VerticalLayout {
+                    spacing: 10px;
+                    InfoRow { label: "Usuário"; value: root.edit-user-username; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 2;
+                            spacing: 4px;
+                            FieldLabel { text: "Nome completo *"; }
+                            FormInput { text <=> root.edit-user-fullname; placeholder-text: "Nome do colaborador"; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Perfil *"; }
+                            FormChoice {
+                                model: ["Administrador", "Gerente", "Operador"];
+                                current-index <=> root.edit-user-role-index;
                             }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 2;
+                            spacing: 4px;
+                            FieldLabel { text: "Nova senha (opcional)"; }
+                            FormInput {
+                                input-type: InputType.password;
+                                text <=> root.edit-user-password;
+                                placeholder-text: "Deixe em branco para manter";
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            text: "Cancelar";
+                            clicked => {
+                                root.user-form-open = false;
+                                root.edit-user-id = "";
+                            }
+                        }
+                        ActionButton {
+                            text: root.edit-user-active ? "Revogar acesso" : "Ativar acesso";
+                            danger: root.edit-user-active;
+                            clicked => {
+                                root.toggle-user(root.edit-user-id, !root.edit-user-active, root.edit-user-version);
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        ActionButton {
+                            text: "Salvar alterações";
+                            primary: true;
+                            clicked => { root.update-user(); }
                         }
                     }
                 }
@@ -205,7 +273,7 @@ export component SettingsView inherits ScrollView {
                             height: parent.height;
                             padding-left: 12px;
                             padding-right: 10px;
-                            spacing: 12px;
+                            spacing: 10px;
                             Text { text: u.username; font-size: 13px; font-weight: 700; color: Theme.primary; width: 120px; vertical-alignment: center; }
                             Text { text: u.full-name; font-size: 13px; font-weight: 500; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
                             Text { text: u.role; font-size: 12px; color: Theme.text-muted; width: 110px; vertical-alignment: center; }
@@ -216,7 +284,24 @@ export component SettingsView inherits ScrollView {
                             VerticalLayout {
                                 alignment: center;
                                 ActionButton {
-                                    text: u.active ? "Desativar" : "Ativar";
+                                    text: "Editar";
+                                    clicked => {
+                                        root.edit-user-id = u.id;
+                                        root.edit-user-username = u.username;
+                                        root.edit-user-fullname = u.full-name;
+                                        root.edit-user-password = "";
+                                        root.edit-user-role-index = u.role-index;
+                                        root.edit-user-version = u.version;
+                                        root.edit-user-active = u.active;
+                                        root.user-form-open = true;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: u.active ? "Revogar acesso" : "Ativar";
+                                    danger: u.active;
                                     clicked => { root.toggle-user(u.id, !u.active, u.version); }
                                 }
                             }

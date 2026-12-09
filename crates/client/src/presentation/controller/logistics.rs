@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
 use slint::SharedString;
 use uuid::Uuid;
 
@@ -22,8 +22,8 @@ use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 use crate::presentation::format::{parse_int, parse_money, plain_money};
 use crate::presentation::{
-    BalanceRow, DashCard, DelivererRow, DeliveryRow, DraftLineRow, PaymentRow, RentalItemRow,
-    RentalLineRow, RentalRow,
+    BalanceRow, CalendarDay, DashCard, DelivererRow, DeliveryRow, DraftLineRow, PaymentRow,
+    RentalItemRow, RentalLineRow, RentalRow,
 };
 
 use super::{
@@ -1053,4 +1053,84 @@ impl Controller {
             .map_err(msg)?;
         Ok("Entrega cancelada.".to_owned())
     }
+}
+
+/// Separa `"dd/mm/aaaa hh:mm"` em `(data, hora)`.
+pub fn split_datetime_parts(raw: &str) -> (String, String) {
+    let trimmed = raw.trim();
+    if let Some((d, t)) = trimmed.split_once(' ') {
+        (d.trim().to_owned(), t.trim().to_owned())
+    } else if trimmed.contains(':') {
+        (String::new(), trimmed.to_owned())
+    } else {
+        (trimmed.to_owned(), String::new())
+    }
+}
+
+/// Junta data (`dd/mm/aaaa`) e hora (`hh:mm`) no formato esperado pelo parser.
+pub fn combine_datetime_parts(date: &str, time: &str) -> String {
+    let d = date.trim();
+    let t = time.trim();
+    if d.is_empty() && t.is_empty() {
+        String::new()
+    } else if t.is_empty() {
+        d.to_owned()
+    } else if d.is_empty() {
+        t.to_owned()
+    } else {
+        format!("{d} {t}")
+    }
+}
+
+/// Tenta interpretar `"dd/mm/aaaa"` como `NaiveDate`.
+pub fn parse_br_date(raw: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(raw.trim(), "%d/%m/%Y").ok()
+}
+
+/// Avança ou retrocede `(year, month)` em `delta` meses (`+1` ou `-1`).
+pub fn shift_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
+    let zero_based = year * 12 + (month as i32 - 1) + delta;
+    let new_year = zero_based.div_euclid(12);
+    let new_month = (zero_based.rem_euclid(12) + 1) as u32;
+    (new_year, new_month)
+}
+
+/// Gera a grade de 42 dias (6 semanas, Domingo a Sábado) para o calendário da tela de locação.
+pub fn calendar_month_grid(
+    year: i32,
+    month: u32,
+    today: NaiveDate,
+    selected: Option<NaiveDate>,
+) -> (String, Vec<CalendarDay>) {
+    let first = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(today);
+    let month_name = match first.month() {
+        1 => "Janeiro",
+        2 => "Fevereiro",
+        3 => "Março",
+        4 => "Abril",
+        5 => "Maio",
+        6 => "Junho",
+        7 => "Julho",
+        8 => "Agosto",
+        9 => "Setembro",
+        10 => "Outubro",
+        11 => "Novembro",
+        _ => "Dezembro",
+    };
+    let title = format!("{month_name} {}", first.year());
+    let offset = first.weekday().num_days_from_sunday() as i64;
+    let grid_start = first - Duration::days(offset);
+
+    let mut days = Vec::with_capacity(42);
+    for i in 0..42 {
+        let day = grid_start + Duration::days(i);
+        days.push(CalendarDay {
+            day_text: day.day().to_string().into(),
+            date_str: day.format("%d/%m/%Y").to_string().into(),
+            in_month: day.month() == first.month() && day.year() == first.year(),
+            is_today: day == today,
+            is_selected: selected == Some(day),
+        });
+    }
+    (title, days)
 }

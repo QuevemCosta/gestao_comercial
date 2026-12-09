@@ -28,7 +28,7 @@ use gestao_comercial_protocol::{
     CreateRentalRequest, CreateUserRequest, HealthResponse, LoginRequest, LoginResponse,
     PaymentDto, ProductDto, RegisterPaymentRequest, RentalDto, Role, SaleDto, ServerEvent,
     SetActiveRequest, SetOrderItemsRequest, StockMovementDto, StockMovementRequest,
-    UpsertProductRequest, UserDto,
+    UpdateUserRequest, UpsertProductRequest, UserDto,
 };
 use serde::Deserialize;
 use tokio_stream::wrappers::ReceiverStream;
@@ -51,6 +51,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/api/v1/events", get(events_sse))
         // Usuários (Admin)
         .route("/api/v1/users", get(list_users).post(create_user))
+        .route("/api/v1/users/:id", put(update_user))
         .route("/api/v1/users/:id/active", patch(set_user_active))
         // Produtos e Estoque
         .route("/api/v1/products", get(list_products).post(create_product))
@@ -375,6 +376,64 @@ async fn set_user_active(
                 "usuario",
                 Some(id),
                 &format!("username={}", user.username()),
+                now,
+            )?;
+            Ok(user)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(err.to_string()))?
+    .map_err(ApiError::from)?;
+
+    let _ = state.events.send(ServerEvent::UserChanged { user_id: user.id() });
+    Ok(Json(user_to_dto(&user)))
+}
+
+async fn update_user(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateUserRequest>,
+) -> Result<Json<UserDto>, ApiError> {
+    auth.require_role(Role::Admin)?;
+    if id == auth.actor.user_id && req.role != Role::Admin {
+        return Err(ApiError::conflict(
+            "não é possível alterar o perfil do próprio usuário administrador em uso",
+        ));
+    }
+    let pool = state.pool.clone();
+    let actor_id = auth.actor.user_id;
+    let keep_token = (id == actor_id).then(|| auth.raw_token.clone());
+    let now = Local::now().naive_local();
+    let password_changed = req
+        .new_password
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|pw| !pw.is_empty());
+
+    let user = tokio::task::spawn_blocking(move || {
+        pool.write(|db| {
+            let user = auth_store::update_user(
+                db.connection_mut(),
+                id,
+                &req.full_name,
+                req.role,
+                req.new_password.as_deref(),
+                keep_token.as_deref(),
+                req.expected_version,
+                now,
+            )?;
+            auth_store::record_user_audit(
+                db.connection(),
+                actor_id,
+                "atualizar_usuario",
+                "usuario",
+                Some(id),
+                &format!(
+                    "username={}; role={}; password_changed={password_changed}",
+                    user.username(),
+                    user.role().as_str()
+                ),
                 now,
             )?;
             Ok(user)

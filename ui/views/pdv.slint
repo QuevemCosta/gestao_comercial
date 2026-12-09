@@ -1,0 +1,983 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    ProductRow, PdvCartRow, PdvPaymentRow, OrderCustomerOption, Theme, FormInput, FormChoice, Card, SectionTitle,
+    FieldLabel, ActionButton, ListRow, TableHead, CountPill, EmptyState,
+    RowActionButton, RefreshButton, VectorIcon
+} from "../components.slint";
+
+component PaymentMethodCard inherits Rectangle {
+    in property <string> label;
+    in property <string> icon-name: "payments";
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 60px;
+    horizontal-stretch: 1;
+    border-radius: 9px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.primary : (touch.has-hover ? Theme.primary-hover : Theme.border);
+    background: root.selected ? Theme.primary-soft : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            VectorIcon {
+                name: root.icon-name;
+                size: 18px;
+                tint: root.selected ? Theme.primary : Theme.text-muted;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: root.selected ? 700 : 600;
+            color: root.selected ? Theme.primary : Theme.text;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component PdvView inherits VerticalLayout {
+    in property <[ProductRow]> products: [];
+    in-out property <string> product-search: "";
+    in property <[string]> category-options: ["Todos"];
+    in-out property <int> category-index: 0;
+    in property <string> operator-label: "Operador Local";
+
+    in property <[PdvCartRow]> cart: [];
+    in property <[PdvPaymentRow]> payment-lines: [];
+    in-out property <int> customer-index: 0;
+    in-out property <string> customer-search: "";
+    in-out property <bool> customer-picker-open: false;
+    in property <[OrderCustomerOption]> customer-matches: [];
+    in property <string> customer-name: "Consumidor Final (Avulso)";
+    in property <string> customer-phone: "";
+    in property <[string]> account-options: ["Caixa padrão"];
+    in-out property <int> account-index: 0;
+    in-out property <int> payment-method-index: 0;
+    in-out property <string> order-discount: "";
+    in-out property <string> amount-tendered: "";
+    in-out property <string> notes: "";
+
+    in property <string> subtotal-text: "R$ 0,00";
+    in property <string> discount-text: "R$ 0,00";
+    in property <string> total-text: "R$ 0,00";
+    in property <string> paid-text: "R$ 0,00";
+    in property <string> remaining-text: "R$ 0,00";
+    in property <string> change-text: "R$ 0,00";
+    in property <int> item-count: 0;
+
+    in property <string> last-sale-id: "";
+    in property <string> last-sale-number: "";
+    in property <string> last-receipt-text: "";
+    in-out property <bool> show-receipt-preview: false;
+
+    callback search-products();
+    callback search-customers();
+    callback select-customer(int);
+    callback add-product(string);
+    callback increment-item(int);
+    callback decrement-item(int);
+    callback remove-item(int);
+    callback clear-cart();
+    callback add-payment();
+    callback remove-payment(int);
+    callback totals-changed();
+    callback checkout();
+    callback print-last-receipt();
+
+    vertical-stretch: 1;
+    spacing: 10px;
+
+    // Captura atalhos F5 (finalizar) e F9 (limpar carrinho)
+    key-scope := FocusScope {
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.F5 && root.cart.length > 0 {
+                root.checkout();
+                return accept;
+            }
+            if event.text == Key.F9 && root.cart.length > 0 {
+                root.clear-cart();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // ---------- Cabeçalho superior ----------
+    HorizontalLayout {
+        spacing: 12px;
+        vertical-stretch: 0;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: Theme.sidebar;
+            VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "pdv";
+                size: 20px;
+                tint: #ffffff;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text { text: "PDV — Ponto de Venda"; font-size: 22px; font-weight: 700; color: Theme.text; }
+            Text {
+                text: "Venda rápida de balcão • Baixa automática de estoque • Emissão de Recibo";
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        // Pill de operador e status do caixa
+        Rectangle {
+            height: 36px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.surface;
+            width: status-row.preferred-width + 24px;
+
+            status-row := HorizontalLayout {
+                x: 12px;
+                height: parent.height;
+                spacing: 10px;
+                Text {
+                    text: root.operator-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 1px; height: 16px; y: 10px; background: Theme.border; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: 14px;
+                        border-radius: 4px;
+                        background: Theme.success;
+                    }
+                    Text {
+                        text: "Caixa Aberto";
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-success;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ActionButton {
+                text: "Limpar [F9]";
+                enabled: root.cart.length > 0;
+                clicked => { root.clear-cart(); }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.search-products(); } }
+        }
+    }
+
+    // ---------- Barra compacta de atalhos ----------
+    Rectangle {
+        height: 30px;
+        vertical-stretch: 0;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 16px;
+            alignment: start;
+
+            Text { text: "[F1] Buscar Produto"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "|"; font-size: 11px; color: Theme.border; vertical-alignment: center; }
+            Text { text: "[F2] Cliente"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "|"; font-size: 11px; color: Theme.border; vertical-alignment: center; }
+            Text { text: "[F3] Desconto"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "|"; font-size: 11px; color: Theme.border; vertical-alignment: center; }
+            Text { text: "[F4] Pagamento"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+            Text { text: "|"; font-size: 11px; color: Theme.border; vertical-alignment: center; }
+            Text { text: "[F5] Finalizar Venda"; font-size: 11px; font-weight: 700; color: Theme.primary; vertical-alignment: center; }
+            Text { text: "|"; font-size: 11px; color: Theme.border; vertical-alignment: center; }
+            Text { text: "[F9] Limpar Carrinho"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+        }
+    }
+
+    // ---------- Corpo dividido: Catálogo (esquerda) + Carrinho/Caixa (direita) ----------
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 14px;
+
+        // ===== ESQUERDA: CATÁLOGO DE PRODUTOS =====
+        Card {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    SectionTitle { text: "Catálogo de Produtos"; font-size: 15px; vertical-alignment: center; }
+                    CountPill { text: root.products.length == 1 ? "1 produto" : root.products.length + " produtos"; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                // Abas de categorias
+                HorizontalLayout {
+                    spacing: 16px;
+                    vertical-stretch: 0;
+                    for cat[idx] in root.category-options : Rectangle {
+                        height: 30px;
+                        width: cat-lbl.preferred-width + 8px;
+
+                        cat-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.category-index = idx;
+                                root.search-products();
+                            }
+                        }
+
+                        cat-lbl := Text {
+                            text: cat;
+                            font-size: 12.5px;
+                            font-weight: root.category-index == idx ? 700 : 500;
+                            color: root.category-index == idx ? Theme.primary : (cat-touch.has-hover ? Theme.text : Theme.text-muted);
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                        }
+
+                        if root.category-index == idx : Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 2px;
+                            border-radius: 1px;
+                            background: Theme.primary;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    FormInput {
+                        horizontal-stretch: 1;
+                        placeholder-text: "Buscar por nome ou SKU (F1)...";
+                        text <=> root.product-search;
+                        edited => { root.search-products(); }
+                    }
+                    ActionButton {
+                        text: "Buscar";
+                        primary: true;
+                        clicked => { root.search-products(); }
+                    }
+                }
+
+                if root.products.length == 0 : EmptyState {
+                    icon-name: "products";
+                    title: "Nenhum produto disponível";
+                    subtitle: "Cadastre produtos ativos ou ajuste os filtros para adicioná-los ao carrinho.";
+                }
+
+                if root.products.length > 0 : ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+
+                        for product in root.products : ListRow {
+                            height: 58px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text { text: product.name; font-size: 13.5px; font-weight: 700; color: Theme.text; overflow: elide; }
+                                    Text { text: "SKU: " + product.sku; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 24px;
+                                        border-radius: 12px;
+                                        width: stock-txt.preferred-width + 18px;
+                                        background: product.stock == "0" || product.status == "Estoque baixo"
+                                            ? Theme.warning-soft : Theme.success-soft;
+
+                                        stock-txt := Text {
+                                            text: "Estoque: " + product.stock;
+                                            font-size: 11.5px;
+                                            font-weight: 600;
+                                            color: product.stock == "0" || product.status == "Estoque baixo"
+                                                ? Theme.text-warning : Theme.text-success;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: product.sale-price;
+                                    width: 92px;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 98px;
+                                        height: 32px;
+                                        border-radius: 7px;
+                                        background: add-touch.pressed ? Theme.primary-pressed
+                                            : (add-touch.has-hover ? Theme.primary-hover : Theme.primary);
+
+                                        add-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.add-product(product.id); }
+                                        }
+
+                                        Text {
+                                            text: "+ Adicionar";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: #ffffff;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===== DIREITA: CARRINHO ATUAL, PAGAMENTO E RECIBO =====
+        Card {
+            width: 470px;
+            horizontal-stretch: 0;
+            vertical-stretch: 1;
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SectionTitle { text: "Carrinho Atual"; font-size: 15px; vertical-alignment: center; }
+                        CountPill { text: root.cart.length + " itens (" + root.item-count + " un.)"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        RowActionButton {
+                            text: "Limpar";
+                            enabled: root.cart.length > 0;
+                            clicked => { root.clear-cart(); }
+                        }
+                    }
+
+                    if root.cart.length == 0 : Rectangle {
+                        height: 76px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+                        Text {
+                            width: parent.width - 24px;
+                            x: 12px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            text: "Clique em \"+ Adicionar\" nos produtos ao lado para iniciar a venda.";
+                        }
+                    }
+
+                    if root.cart.length > 0 : VerticalLayout {
+                        spacing: 6px;
+                        for line[idx] in root.cart : ListRow {
+                            height: 50px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 6px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text { text: line.name; font-size: 12.5px; font-weight: 700; color: Theme.text; overflow: elide; }
+                                    Text { text: "SKU: " + line.sku; font-size: 10.5px; color: Theme.text-muted; overflow: elide; }
+                                }
+
+                                Text {
+                                    text: line.unit-price;
+                                    width: 68px;
+                                    font-size: 11.5px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+
+                                // Stepper compacto estilo pílula
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 28px;
+                                        width: 82px;
+                                        border-radius: 7px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        background: Theme.surface;
+
+                                        HorizontalLayout {
+                                            Rectangle {
+                                                width: 24px;
+                                                dec-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.decrement-item(idx); }
+                                                }
+                                                Text {
+                                                    text: "−";
+                                                    font-size: 14px;
+                                                    font-weight: 700;
+                                                    color: dec-touch.has-hover ? Theme.primary : Theme.text;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            Text {
+                                                text: line.quantity;
+                                                horizontal-stretch: 1;
+                                                font-size: 12.5px;
+                                                font-weight: 700;
+                                                color: Theme.text;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle {
+                                                width: 24px;
+                                                inc-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.increment-item(idx); }
+                                                }
+                                                Text {
+                                                    text: "+";
+                                                    font-size: 14px;
+                                                    font-weight: 700;
+                                                    color: inc-touch.has-hover ? Theme.primary : Theme.text;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: line.line-total;
+                                    width: 74px;
+                                    font-size: 12.5px;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 24px;
+                                        height: 24px;
+                                        border-radius: 6px;
+                                        background: rm-touch.has-hover ? Theme.danger-soft : transparent;
+                                        rm-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.remove-item(idx); }
+                                        }
+                                        Text {
+                                            text: "×";
+                                            font-size: 15px;
+                                            font-weight: 700;
+                                            color: rm-touch.has-hover ? Theme.danger : Theme.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.border; }
+
+                    // Cliente
+                    FieldLabel { text: "Cliente"; }
+                    if !root.customer-picker-open : Rectangle {
+                        height: 40px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 8px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text { text: root.customer-name; font-size: 13px; font-weight: 700; color: Theme.text; overflow: elide; }
+                                if root.customer-phone != "" : Text { text: root.customer-phone; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                            }
+
+                            if root.customer-index > 0 : VerticalLayout {
+                                alignment: center;
+                                RowActionButton {
+                                    text: "Avulso";
+                                    clicked => { root.select-customer(0); }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                RowActionButton {
+                                    text: "Trocar";
+                                    clicked => {
+                                        root.customer-picker-open = true;
+                                        root.customer-search = "";
+                                        root.search-customers();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.customer-picker-open : VerticalLayout {
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            FormInput {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                placeholder-text: "Digite o nome ou telefone do cliente...";
+                                text <=> root.customer-search;
+                                edited => { root.search-customers(); }
+                            }
+                            ActionButton {
+                                text: "Manter";
+                                clicked => { root.customer-picker-open = false; }
+                            }
+                        }
+
+                        if root.customer-search != "" : Rectangle {
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface;
+                            height: root.customer-matches.length == 0
+                                ? 40px
+                                : min(132px, root.customer-matches.length * 36px + 8px);
+
+                            ScrollView {
+                                width: parent.width;
+                                height: parent.height;
+
+                                VerticalLayout {
+                                    padding: 4px;
+                                    spacing: 2px;
+
+                                    if root.customer-matches.length == 0 : Text {
+                                        text: "Nenhum cliente encontrado para a busca.";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        height: 32px;
+                                    }
+
+                                    for opt in root.customer-matches : ListRow {
+                                        height: 34px;
+                                        selected: opt.index == root.customer-index;
+                                        clicked => { root.select-customer(opt.index); }
+
+                                        HorizontalLayout {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            Text { text: opt.name; font-size: 12.5px; font-weight: 600; color: Theme.text; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; }
+                                            Text { text: opt.phone; font-size: 11.5px; color: Theme.text-muted; horizontal-stretch: 1; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Forma de pagamento em 4 cards visuais
+                    FieldLabel { text: "Forma de pagamento"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        PaymentMethodCard {
+                            label: "Dinheiro";
+                            icon-name: "cash-flow";
+                            selected: root.payment-method-index == 0;
+                            clicked => { root.payment-method-index = 0; root.totals-changed(); }
+                        }
+                        PaymentMethodCard {
+                            label: "Pix";
+                            icon-name: "trend";
+                            selected: root.payment-method-index == 1;
+                            clicked => { root.payment-method-index = 1; root.totals-changed(); }
+                        }
+                        PaymentMethodCard {
+                            label: "Cartão Crédito";
+                            icon-name: "payments";
+                            selected: root.payment-method-index == 2;
+                            clicked => { root.payment-method-index = 2; root.totals-changed(); }
+                        }
+                        PaymentMethodCard {
+                            label: "Cartão Débito";
+                            icon-name: "payments";
+                            selected: root.payment-method-index == 3;
+                            clicked => { root.payment-method-index = 3; root.totals-changed(); }
+                        }
+                    }
+
+                    FieldLabel { text: "Conta / Caixa"; }
+                    FormChoice {
+                        model: root.account-options;
+                        current-index <=> root.account-index;
+                    }
+
+                    // Desconto, Valor recebido e Troco na mesma linha
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Desconto (R$)"; }
+                            FormInput {
+                                placeholder-text: "0,00";
+                                text <=> root.order-discount;
+                                edited => { root.totals-changed(); }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Valor recebido (R$)"; }
+                            FormInput {
+                                placeholder-text: root.payment-lines.length > 0 ? "Vazio = restante" : "Vazio = total";
+                                text <=> root.amount-tendered;
+                                edited => { root.totals-changed(); }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            FieldLabel { text: "Troco (R$)"; }
+                            Rectangle {
+                                height: 36px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: root.change-text != "R$ 0,00"
+                                    ? Theme.success : Theme.border;
+                                background: root.change-text != "R$ 0,00"
+                                    ? Theme.success-soft : Theme.surface-header;
+
+                                Text {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: root.change-text;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: root.change-text != "R$ 0,00"
+                                        ? Theme.text-success : Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    // Botão para adicionar múltiplas formas de pagamento
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.payment-lines.length > 0
+                                ? "Formas adicionadas (" + root.payment-lines.length + "):"
+                                : "Quer dividir em mais de uma forma?";
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        RowActionButton {
+                            text: "+ Adicionar pagamento";
+                            enabled: root.cart.length > 0;
+                            clicked => { root.add-payment(); }
+                        }
+                    }
+
+                    if root.payment-lines.length > 0 : VerticalLayout {
+                        spacing: 5px;
+                        for pay[pidx] in root.payment-lines : ListRow {
+                            height: 36px;
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                Text { text: pay.method; font-size: 12px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                                Text { text: pay.account; horizontal-stretch: 1; font-size: 11px; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                                Text { text: pay.amount; font-size: 12.5px; font-weight: 700; color: Theme.text-success; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        border-radius: 5px;
+                                        background: prm-touch.has-hover ? Theme.danger-soft : transparent;
+                                        prm-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.remove-payment(pidx); }
+                                        }
+                                        Text {
+                                            text: "×";
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: prm-touch.has-hover ? Theme.danger : Theme.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    FieldLabel { text: "Observações (opcional)"; }
+                    FormInput {
+                        placeholder-text: "Ex.: CPF na nota, observação de balcão...";
+                        text <=> root.notes;
+                    }
+
+                    // Resumo financeiro
+                    Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 4px;
+
+                            HorizontalLayout {
+                                Text { text: "Subtotal"; font-size: 12px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                Text { text: root.subtotal-text; font-size: 12.5px; font-weight: 600; color: Theme.text; }
+                            }
+                            HorizontalLayout {
+                                Text { text: "Desconto"; font-size: 12px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                Text {
+                                    text: root.discount-text == "R$ 0,00" ? "R$ 0,00" : "-" + root.discount-text;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: root.discount-text == "R$ 0,00" ? Theme.text : Theme.danger;
+                                }
+                            }
+                            Rectangle { height: 1px; background: Theme.border; }
+                            HorizontalLayout {
+                                padding-top: 2px;
+                                Text { text: "TOTAL"; font-size: 15px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: root.total-text; font-size: 21px; font-weight: 800; color: Theme.primary; }
+                            }
+                            if root.payment-lines.length > 0 : HorizontalLayout {
+                                Text { text: "Pago (" + root.payment-lines.length + "x)"; font-size: 12px; color: Theme.text-success; horizontal-stretch: 1; }
+                                Text { text: root.paid-text; font-size: 12.5px; font-weight: 700; color: Theme.text-success; }
+                            }
+                            if root.payment-lines.length > 0 && root.remaining-text != "R$ 0,00" : HorizontalLayout {
+                                Text { text: "Restante a pagar"; font-size: 12px; color: Theme.text-warning; horizontal-stretch: 1; }
+                                Text { text: root.remaining-text; font-size: 12.5px; font-weight: 700; color: Theme.text-warning; }
+                            }
+                        }
+                    }
+
+                    // Botões principais: Finalizar (verde) e Cancelar/Limpar (vermelho suave)
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            border-radius: 8px;
+                            background: root.cart.length == 0 ? Theme.disabled
+                                : (fin-touch.pressed ? #15803d : (fin-touch.has-hover ? #198754 : Theme.success));
+
+                            fin-touch := TouchArea {
+                                enabled: root.cart.length > 0;
+                                mouse-cursor: root.cart.length > 0 ? pointer : default;
+                                clicked => { root.checkout(); }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                VectorIcon {
+                                    y: (parent.height - self.height) / 2;
+                                    name: "check";
+                                    size: 15px;
+                                    tint: root.cart.length == 0 ? Theme.text-disabled : #ffffff;
+                                }
+                                Text {
+                                    text: "FINALIZAR VENDA (F5)";
+                                    font-size: 12.5px;
+                                    font-weight: 700;
+                                    color: root.cart.length == 0 ? Theme.text-disabled : #ffffff;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 148px;
+                            height: 40px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: root.cart.length == 0 ? Theme.border : #f5c2c0;
+                            background: root.cart.length == 0 ? Theme.surface-header
+                                : (clr-touch.has-hover ? Theme.danger-hover : Theme.danger-soft);
+
+                            clr-touch := TouchArea {
+                                enabled: root.cart.length > 0;
+                                mouse-cursor: root.cart.length > 0 ? pointer : default;
+                                clicked => { root.clear-cart(); }
+                            }
+
+                            Text {
+                                text: "Cancelar (F9)";
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: root.cart.length == 0 ? Theme.text-disabled : Theme.text-danger;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Último recibo emitido
+                    if root.last-sale-id != "" : Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-header;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VectorIcon { name: "printer"; tint: Theme.primary; size: 18px; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: "Última venda: " + root.last-sale-number; font-size: 13px; font-weight: 700; color: Theme.text; }
+                                    Text { text: "Recibo pronto para impressão"; font-size: 11px; color: Theme.text-muted; }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ActionButton {
+                                    text: "Imprimir recibo";
+                                    primary: true;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.print-last-receipt(); }
+                                }
+                                ActionButton {
+                                    text: root.show-receipt-preview ? "Ocultar cupom" : "Visualizar cupom";
+                                    clicked => { root.show-receipt-preview = !root.show-receipt-preview; }
+                                }
+                            }
+
+                            if root.show-receipt-preview : Rectangle {
+                                border-radius: 6px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: #ffffff;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.last-receipt-text;
+                                        font-size: 11px;
+                                        color: Theme.text;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
