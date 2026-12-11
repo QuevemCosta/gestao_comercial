@@ -3252,6 +3252,11 @@ fn set_rental_view(ui: &MainWindow, view: &RentalView) {
     ui.set_rental_title(view.title.as_str().into());
     ui.set_rental_status(view.status_label.as_str().into());
     ui.set_rental_summary(view.summary.as_str().into());
+    ui.set_rental_period_text(view.period_text.as_str().into());
+    ui.set_rental_total_amount(view.total_amount.as_str().into());
+    ui.set_rental_paid_amount(view.paid_amount.as_str().into());
+    ui.set_rental_payment_status(view.payment_status_label.as_str().into());
+    ui.set_rental_outstanding_units(view.outstanding_units.as_str().into());
     ui.set_rental_lines(model(view.lines.clone()));
     ui.set_rental_line_options(model(view.line_options.clone()));
     ui.set_rental_payments(model(view.payments.clone()));
@@ -3285,6 +3290,11 @@ fn clear_rental_form(ui: &MainWindow) {
     ui.set_rental_id("".into());
     ui.set_rental_title("Nova locação".into());
     ui.set_rental_summary("".into());
+    ui.set_rental_period_text("".into());
+    ui.set_rental_total_amount("R$ 0,00".into());
+    ui.set_rental_paid_amount("R$ 0,00".into());
+    ui.set_rental_payment_status("Pendente".into());
+    ui.set_rental_outstanding_units("0".into());
     ui.set_rental_lines(model(Vec::new()));
     ui.set_rental_line_options(model(Vec::new()));
     ui.set_rental_customer_index(-1);

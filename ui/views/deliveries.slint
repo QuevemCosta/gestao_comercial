@@ -3,7 +3,8 @@ import {
     DashCard, DeliveryRow, Theme, FormInput, FormChoice, FormTextArea,
     BlockHeader, Card, SectionTitle, HelpLabel, ActionButton, LinkButton,
     ListRow, TableHead, ConfirmDangerButton, NoticeBox, StatusBadge,
-    ChipButton, RefreshButton, CountPill, RowActionButton, EmptyState
+    ChipButton, RefreshButton, CountPill, RowActionButton, EmptyState,
+    SummaryRow, PanelButton
 } from "../components.slint";
 
 export component DeliveriesView inherits VerticalLayout {
@@ -243,202 +244,378 @@ export component DeliveriesView inherits VerticalLayout {
             }
         }
 
-        if root.delivery-id == "" : Card {
+        if root.delivery-id == "" : ScrollView {
             vertical-stretch: 1;
-            ScrollView {
+            content-width: self.visible-width;
+            HorizontalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                // Coluna esquerda: 1. Dados do pedido e contato, 2. Agendamento e Taxa, 3. Observações
                 VerticalLayout {
-                    padding: 20px;
+                    horizontal-stretch: 2;
                     spacing: 14px;
 
-                    BlockHeader {
-                        icon: "1";
-                        title: "Nova entrega";
-                        subtitle: "Selecione um pedido confirmado para entrega, defina taxa e agendamento.";
-                    }
-
-                    VerticalLayout {
-                        spacing: 5px;
-                        HelpLabel { label: "Pedido confirmado *"; help: "Apenas pedidos confirmados com recebimento por entrega aparecem aqui."; }
-                        FormChoice {
-                            model: root.delivery-order-options;
-                            current-index <=> root.delivery-new-order-index;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 12px;
+                    Card {
                         VerticalLayout {
-                            horizontal-stretch: 2;
-                            spacing: 5px;
-                            HelpLabel { label: "Telefone de contato"; help: "Deixe em branco para usar o telefone do cadastro do cliente."; }
-                            FormInput { placeholder-text: "Opcional — usa telefone do cliente"; text <=> root.delivery-new-phone; }
+                            padding: 18px;
+                            spacing: 12px;
+
+                            BlockHeader {
+                                icon: "1";
+                                title: "1. Dados do pedido e contato";
+                                subtitle: "Selecione um pedido confirmado para entrega e informe o contato.";
+                            }
+
+                            VerticalLayout {
+                                spacing: 5px;
+                                HelpLabel { label: "Pedido confirmado *"; help: "Apenas pedidos confirmados com recebimento por entrega aparecem aqui."; }
+                                FormChoice {
+                                    model: root.delivery-order-options;
+                                    current-index <=> root.delivery-new-order-index;
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 5px;
+                                HelpLabel { label: "Telefone de contato"; help: "Deixe em branco para usar o telefone do cadastro do cliente."; }
+                                FormInput { placeholder-text: "Opcional — usa telefone do cliente"; text <=> root.delivery-new-phone; }
+                            }
                         }
+                    }
+
+                    Card {
                         VerticalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 5px;
-                            HelpLabel { label: "Taxa de entrega (R$)"; help: "Valor cobrado pela entrega. Use 0,00 se for grátis."; }
-                            FormInput { placeholder-text: "0,00"; text <=> root.delivery-new-fee; }
+                            padding: 18px;
+                            spacing: 12px;
+
+                            BlockHeader {
+                                icon: "2";
+                                title: "2. Agendamento e Taxa";
+                                subtitle: "Defina a data, horário e valor da taxa de entrega.";
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Agendamento (opcional)"; help: "Data e hora combinadas (dd/mm/aaaa hh:mm). Se deixar em branco, agende depois."; }
+                                    FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-new-schedule; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    HelpLabel { label: "Taxa de entrega (R$)"; help: "Valor cobrado pela entrega. Use 0,00 se for grátis."; }
+                                    FormInput { placeholder-text: "0,00"; text <=> root.delivery-new-fee; }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-new-schedule-preset("in-1h"); } }
+                                ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-new-schedule-preset("today-18"); } }
+                                ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-new-schedule-preset("tomorrow-09"); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
                         }
                     }
+
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+
+                            BlockHeader {
+                                icon: "3";
+                                title: "3. Observações";
+                                subtitle: "Instruções para o entregador (ponto de referência, horário, contato)...";
+                            }
+
+                            FormTextArea {
+                                placeholder-text: "Instruções para o entregador (ponto de referência, horário, contato)...";
+                                text <=> root.delivery-new-notes;
+                            }
+                        }
+                    }
+                }
+
+                // Coluna direita: Resumo da Entrega
+                Card {
+                    width: 330px;
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
 
                     VerticalLayout {
-                        spacing: 6px;
-                        HelpLabel { label: "Agendamento (opcional)"; help: "Data e hora combinadas (dd/mm/aaaa hh:mm). Se deixar em branco, agende depois."; }
-                        FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-new-schedule; }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                            ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-new-schedule-preset("in-1h"); } }
-                            ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-new-schedule-preset("today-18"); } }
-                            ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-new-schedule-preset("tomorrow-09"); } }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                    }
+                        padding: 18px;
+                        spacing: 14px;
 
-                    VerticalLayout {
-                        spacing: 5px;
-                        HelpLabel { label: "Observações"; help: "Instruções para o entregador. Exemplo: portão azul, ligar antes de chegar."; }
-                        FormTextArea {
-                            placeholder-text: "Instruções para o entregador (ponto de referência, horário, contato)...";
-                            text <=> root.delivery-new-notes;
+                        VerticalLayout {
+                            spacing: 2px;
+                            SectionTitle { text: "Resumo da Entrega"; font-size: 15px; }
+                            Text { text: "Dados consolidados da entrega"; font-size: 12px; color: Theme.text-muted; }
                         }
-                    }
 
-                    HorizontalLayout {
-                        spacing: 10px;
+                        Rectangle {
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                SummaryRow {
+                                    label: "Taxa de entrega";
+                                    value: root.delivery-new-fee != "" ? "R$ " + root.delivery-new-fee : "R$ 0,00";
+                                }
+                                SummaryRow {
+                                    label: "Agendamento";
+                                    value: root.delivery-new-schedule != "" ? root.delivery-new-schedule : "Imediato / Não definido";
+                                    muted: root.delivery-new-schedule == "";
+                                }
+                                Rectangle { height: 1px; background: Theme.border; }
+                                HorizontalLayout {
+                                    height: 24px;
+                                    Text { text: "Status"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    StatusBadge { text: "Nova entrega"; }
+                                }
+                            }
+                        }
+
+                        PanelButton {
+                            text: "Criar entrega  →";
+                            primary: true;
+                            clicked => { root.create-delivery(); }
+                        }
+                        PanelButton {
+                            text: "Limpar campos";
+                            clicked => { root.new-delivery(); }
+                        }
+
                         Text {
-                            text: "Campos marcados com * são obrigatórios.";
-                            font-size: 12px;
+                            text: "* Campos marcados com * são obrigatórios.";
+                            font-size: 11px;
                             color: Theme.text-muted;
-                            vertical-alignment: center;
+                            horizontal-alignment: center;
                         }
-                        Rectangle { horizontal-stretch: 1; }
-                        ActionButton { text: "Criar entrega"; primary: true; clicked => { root.create-delivery(); } }
                     }
                 }
             }
         }
 
-        if root.delivery-id != "" : Card {
+        if root.delivery-id != "" : ScrollView {
             vertical-stretch: 1;
-            ScrollView {
+            content-width: self.visible-width;
+            HorizontalLayout {
+                padding-right: 6px;
+                padding-bottom: 12px;
+                spacing: 14px;
+
+                // Coluna esquerda: Detalhes + Gestão e Atualização
                 VerticalLayout {
-                    padding: 20px;
+                    horizontal-stretch: 2;
                     spacing: 14px;
 
-                    SectionTitle { text: root.delivery-title; font-size: 17px; wrap: word-wrap; }
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
 
-                    Rectangle {
-                        min-height: 52px;
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        background: Theme.surface-header;
-                        Text {
-                            x: 16px;
-                            width: parent.width - 32px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            font-size: 13px;
-                            font-weight: 500;
-                            color: Theme.text;
-                            text: root.delivery-details;
-                        }
-                    }
-
-                    SectionTitle { text: "Histórico"; font-size: 14px; }
-                    for line in root.delivery-history : Text {
-                        text: line;
-                        wrap: word-wrap;
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                    }
-
-                    if root.delivery-is-closed : NoticeBox {
-                        text: "Esta entrega está finalizada (\"" + root.delivery-status + "\") e não possui mais ações disponíveis.";
-                    }
-
-                    if root.delivery-can-schedule : VerticalLayout {
-                        spacing: 8px;
-                        Rectangle { height: 1px; background: Theme.border; }
-                        HelpLabel { label: "Agendar ou reagendar"; help: "Formato: dd/mm/aaaa hh:mm. Exemplo: 22/11/2026 09:00. Reagendar mantém o histórico das datas anteriores."; }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-schedule-preset("in-1h"); } }
-                            ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-schedule-preset("today-18"); } }
-                            ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-schedule-preset("tomorrow-09"); } }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-schedule-text; horizontal-stretch: 1; }
-                            ActionButton { text: "Agendar"; primary: true; clicked => { root.schedule-delivery(); } }
-                        }
-                    }
-
-                    if root.delivery-can-assign : VerticalLayout {
-                        spacing: 8px;
-                        Rectangle { height: 1px; background: Theme.border; }
-                        HelpLabel { label: "Entregador"; help: "Quem vai levar a entrega. Só entregadores ativos aparecem na lista."; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            FormChoice {
-                                model: root.deliverer-options;
-                                current-index <=> root.delivery-deliverer-index;
-                                horizontal-stretch: 1;
+                            VerticalLayout {
+                                spacing: 2px;
+                                SectionTitle { text: root.delivery-title; font-size: 16px; wrap: word-wrap; }
+                                Text { text: "Informações completas do pedido, destinatário e rota."; font-size: 12px; color: Theme.text-muted; }
                             }
-                            ActionButton { text: "Atribuir"; clicked => { root.assign-delivery(); } }
-                        }
-                    }
 
-                    if root.delivery-needs-deliverer : NoticeBox {
-                        warning: true;
-                        text: "Atribua um entregador acima para liberar o botão \"Marcar como saiu para entrega\".";
-                    }
-
-                    if root.delivery-can-depart : HorizontalLayout {
-                        ActionButton { text: "Marcar como saiu para entrega"; primary: true; clicked => { root.depart-delivery(); } }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-
-                    if root.delivery-can-complete : VerticalLayout {
-                        spacing: 8px;
-                        Rectangle { height: 1px; background: Theme.border; }
-                        HelpLabel { label: "Quem recebeu"; help: "Nome de quem recebeu a entrega. Exemplo: Ana Paula."; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            FormInput { placeholder-text: "Nome de quem recebeu"; text <=> root.delivery-received-by; }
-                            FormInput { placeholder-text: "Observações (opcional)"; text <=> root.delivery-note; }
-                        }
-                        HorizontalLayout {
-                            ActionButton { text: "Marcar como entregue"; primary: true; clicked => { root.complete-delivery(); } }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                    }
-
-                    if root.delivery-can-fail || root.delivery-can-cancel : VerticalLayout {
-                        spacing: 8px;
-                        Rectangle { height: 1px; background: Theme.border; }
-                        HelpLabel { label: "Motivo (não entrega ou cancelamento)"; help: "Explique o problema. Exemplo: cliente ausente no endereço."; }
-                        FormInput { placeholder-text: "Descreva o motivo..."; text <=> root.delivery-reason; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            if root.delivery-can-fail : ConfirmDangerButton {
-                                label: "Marcar como não entregue";
-                                prompt: "Registrar não entrega?";
-                                confirm-label: "Sim";
-                                confirming <=> root.confirm-fail-delivery;
-                                confirmed => { root.fail-delivery(); }
+                            Rectangle {
+                                min-height: 60px;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: Theme.surface-header;
+                                Text {
+                                    x: 14px;
+                                    y: 10px;
+                                    width: parent.width - 28px;
+                                    height: parent.height - 20px;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Theme.text;
+                                    text: root.delivery-details;
+                                }
                             }
-                            if root.delivery-can-cancel : ConfirmDangerButton {
-                                label: "Cancelar entrega";
-                                prompt: "Cancelar esta entrega?";
-                                confirm-label: "Sim, cancelar";
-                                confirming <=> root.confirm-cancel-delivery;
-                                confirmed => { root.cancel-delivery(); }
+
+                            if root.delivery-is-closed : NoticeBox {
+                                text: "Esta entrega está finalizada (\"" + root.delivery-status + "\") e não possui mais ações disponíveis.";
                             }
-                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+
+                    if !root.delivery-is-closed : Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 14px;
+
+                            SectionTitle { text: "Gestão e Atualização da Entrega"; font-size: 15px; }
+
+                            if root.delivery-can-schedule : VerticalLayout {
+                                spacing: 8px;
+                                HelpLabel { label: "Agendar ou reagendar"; help: "Formato: dd/mm/aaaa hh:mm. Exemplo: 22/11/2026 09:00. Reagendar mantém o histórico das datas anteriores."; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Agendar para:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                    ChipButton { text: "Em 1h"; clicked => { root.delivery-apply-schedule-preset("in-1h"); } }
+                                    ChipButton { text: "Hoje 18:00"; clicked => { root.delivery-apply-schedule-preset("today-18"); } }
+                                    ChipButton { text: "Amanhã 09:00"; clicked => { root.delivery-apply-schedule-preset("tomorrow-09"); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    FormInput { placeholder-text: "dd/mm/aaaa hh:mm"; text <=> root.delivery-schedule-text; horizontal-stretch: 1; }
+                                    ActionButton { text: "Agendar / Reagendar"; clicked => { root.schedule-delivery(); } }
+                                }
+                            }
+
+                            if root.delivery-can-assign : VerticalLayout {
+                                spacing: 8px;
+                                Rectangle { height: 1px; background: Theme.border; }
+                                HelpLabel { label: "Entregador responsável"; help: "Quem vai levar a entrega. Só entregadores ativos aparecem na lista."; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    FormChoice {
+                                        model: root.deliverer-options;
+                                        current-index <=> root.delivery-deliverer-index;
+                                        horizontal-stretch: 1;
+                                    }
+                                    ActionButton { text: "Atribuir entregador"; clicked => { root.assign-delivery(); } }
+                                }
+                            }
+
+                            if root.delivery-needs-deliverer : NoticeBox {
+                                warning: true;
+                                text: "Atribua um entregador acima para liberar a ação \"Marcar como saiu para entrega\".";
+                            }
+
+                            if root.delivery-can-complete : VerticalLayout {
+                                spacing: 8px;
+                                Rectangle { height: 1px; background: Theme.border; }
+                                HelpLabel { label: "Conclusão da entrega (Quem recebeu)"; help: "Nome de quem recebeu a entrega. Exemplo: Ana Paula."; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    FormInput { placeholder-text: "Nome de quem recebeu"; text <=> root.delivery-received-by; horizontal-stretch: 1; }
+                                    FormInput { placeholder-text: "Observações (opcional)"; text <=> root.delivery-note; horizontal-stretch: 1; }
+                                }
+                                HorizontalLayout {
+                                    ActionButton { text: "Marcar como entregue"; primary: true; clicked => { root.complete-delivery(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+
+                            if root.delivery-can-fail || root.delivery-can-cancel : VerticalLayout {
+                                spacing: 8px;
+                                Rectangle { height: 1px; background: Theme.border; }
+                                HelpLabel { label: "Cancelamento ou ocorrência (se necessário)"; help: "Explique o problema. Exemplo: cliente ausente no endereço."; }
+                                FormInput { placeholder-text: "Descreva o motivo..."; text <=> root.delivery-reason; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    if root.delivery-can-fail : ConfirmDangerButton {
+                                        label: "Marcar como não entregue";
+                                        prompt: "Registrar não entrega?";
+                                        confirm-label: "Sim";
+                                        confirming <=> root.confirm-fail-delivery;
+                                        confirmed => { root.fail-delivery(); }
+                                    }
+                                    if root.delivery-can-cancel : ConfirmDangerButton {
+                                        label: "Cancelar entrega";
+                                        prompt: "Cancelar esta entrega?";
+                                        confirm-label: "Sim, cancelar";
+                                        confirming <=> root.confirm-cancel-delivery;
+                                        confirmed => { root.cancel-delivery(); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Coluna direita: Ações Rápidas & Status + Histórico
+                VerticalLayout {
+                    width: 330px;
+                    horizontal-stretch: 0;
+                    spacing: 14px;
+
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+
+                            SectionTitle { text: "Ações Rápidas & Status"; font-size: 15px; }
+
+                            if root.delivery-can-depart : PanelButton {
+                                text: "Marcar como saiu para entrega";
+                                primary: true;
+                                clicked => { root.depart-delivery(); }
+                            }
+
+                            if root.delivery-can-complete : PanelButton {
+                                text: "Concluir entrega";
+                                primary: true;
+                                clicked => { root.complete-delivery(); }
+                            }
+
+                            Rectangle {
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: Theme.surface-header;
+
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+
+                                    SummaryRow {
+                                        label: "Agendamento";
+                                        value: root.delivery-schedule-text != "" ? root.delivery-schedule-text : "Não definido";
+                                        muted: root.delivery-schedule-text == "";
+                                    }
+                                    HorizontalLayout {
+                                        height: 24px;
+                                        Text { text: "Status atual"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        StatusBadge { text: root.delivery-status; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+
+                            SectionTitle { text: "Histórico da Entrega"; font-size: 15px; }
+
+                            for line in root.delivery-history : Text {
+                                text: "• " + line;
+                                wrap: word-wrap;
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                            }
+
+                            if root.delivery-history.length == 0 : Text {
+                                text: "Sem eventos registrados.";
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                            }
                         }
                     }
                 }

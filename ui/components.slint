@@ -720,7 +720,9 @@ export component GroupLabel inherits Text {
 
 export component FieldLabel inherits Text {
     font-size: 13px;
-    color: Theme.text-muted;
+    font-weight: 600;
+    color: Theme.text;
+    vertical-stretch: 0;
 }
 
 // Rótulo com ícone de ajuda. Ao passar o mouse, mostra uma dica curta.
@@ -1166,6 +1168,8 @@ export component StatusBadge inherits Rectangle {
         || root.text == "Saiu para entrega";
 
     height: 24px;
+    min-width: max(84px, badge-lbl.preferred-width + 20px);
+    horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: 12px;
     background: root.is-success ? Theme.success-soft
@@ -1174,7 +1178,7 @@ export component StatusBadge inherits Rectangle {
         : root.is-info ? Theme.primary-soft
         : Theme.surface-header;
 
-    Text {
+    badge-lbl := Text {
         x: 8px;
         width: parent.width - 16px;
         height: parent.height;
@@ -1996,6 +2000,82 @@ export component OverviewTile inherits Rectangle {
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Linha chave-valor compacta para painéis de resumo lateral.
+export component SummaryRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> muted: false;
+    in property <bool> highlight: false;
+    in property <bool> bold: false;
+
+    spacing: 8px;
+    height: 22px;
+    vertical-stretch: 0;
+
+    Text {
+        text: root.label;
+        font-size: 13px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: root.bold ? 16px : 13px;
+        font-weight: (root.bold || root.highlight) ? 700 : 600;
+        color: root.highlight ? Theme.primary : (root.muted ? Theme.text-muted : Theme.text);
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Botão de largura total para painéis laterais de resumo e ações rápidas.
+export component PanelButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: 38px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.danger ? Theme.danger : Theme.border;
+    background: !root.enabled ? Theme.disabled
+        : root.primary ? (touch.pressed ? Theme.primary-pressed : (touch.has-hover ? Theme.primary-hover : Theme.primary))
+        : root.danger ? (touch.has-hover ? Theme.danger-hover : Theme.danger-soft)
+        : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+
+    Text {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+        color: !root.enabled ? Theme.text-disabled
+            : root.primary ? #ffffff
+            : root.danger ? Theme.text-danger
+            : Theme.text;
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }

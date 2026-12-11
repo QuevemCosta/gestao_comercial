@@ -238,70 +238,150 @@ export component StockView inherits VerticalLayout {
 
         ScrollView {
             vertical-stretch: 1;
+            content-width: self.visible-width;
             VerticalLayout {
                 padding-right: 6px;
                 padding-bottom: 12px;
                 spacing: 14px;
 
+                // Card resumo do produto selecionado
                 Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 14px;
 
-                        SectionTitle { text: root.stock-selected-label; font-size: 16px; wrap: word-wrap; }
+                        VerticalLayout {
+                            horizontal-stretch: 2;
+                            alignment: center;
+                            spacing: 4px;
+                            Text {
+                                text: root.stock-selected-label;
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                        }
 
-                        // Seletor segmentado Entrada / Saída / Ajuste
                         Rectangle {
-                            height: 36px;
+                            horizontal-stretch: 1;
                             border-radius: 8px;
                             border-width: 1px;
                             border-color: Theme.border;
                             background: Theme.surface-header;
 
-                            HorizontalLayout {
-                                padding: 3px;
-                                spacing: 3px;
-
-                                for op[idx] in ["Entrada (+)", "Saída (-)", "Ajuste (inventário)"] : Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 28px;
-                                    border-radius: 6px;
-                                    background: root.stock-op-mode == idx ? Theme.primary
-                                        : (op-touch.has-hover ? Theme.surface : transparent);
-
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 4px;
+                                Text { text: "Saldo Atual"; font-size: 11px; color: Theme.text-muted; }
+                                HorizontalLayout {
+                                    spacing: 8px;
                                     Text {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        text: op;
-                                        font-size: 12px;
-                                        font-weight: root.stock-op-mode == idx ? 700 : 600;
-                                        color: root.stock-op-mode == idx ? #ffffff : Theme.text-muted;
-                                        horizontal-alignment: center;
+                                        text: root.stock-selected-current + " un.";
+                                        font-size: 18px;
+                                        font-weight: 700;
+                                        color: Theme.text;
                                         vertical-alignment: center;
                                     }
-
-                                    op-touch := TouchArea {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.stock-op-mode = idx;
-                                            root.confirm-stock-adjust = false;
-                                        }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    StatusBadge {
+                                        text: root.stock-selected-current <= 0 ? "Sem estoque" : "Estoque adequado";
                                     }
                                 }
                             }
                         }
 
-                        if root.stock-op-mode == 2 : NoticeBox {
-                            warning: true;
-                            text: "Atenção: o ajuste SUBSTITUI o saldo atual (" + root.stock-selected-current + ") pela nova contagem física informada abaixo. Para somar ou subtrair, use Entrada (+) ou Saída (-).";
-                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
 
-                        HorizontalLayout {
-                            spacing: 14px;
                             VerticalLayout {
-                                horizontal-stretch: 1;
+                                padding: 12px;
+                                spacing: 4px;
+                                Text { text: "Última movimentação"; font-size: 11px; color: Theme.text-muted; }
+                                Text {
+                                    text: root.movements.length > 0
+                                        ? root.movements[0].occurred + " • " + root.movements[0].delta + " (" + root.movements[0].kind + ")"
+                                        : "Nenhuma movimentação";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Corpo em duas colunas: Registrar movimentação | Histórico
+                HorizontalLayout {
+                    spacing: 14px;
+
+                    // Coluna esquerda: Registrar movimentação
+                    Card {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                spacing: 2px;
+                                SectionTitle { text: "Registrar movimentação"; font-size: 15px; }
+                                Text { text: "Selecione o tipo de operação, informe a quantidade e o motivo."; font-size: 12px; color: Theme.text-muted; }
+                            }
+
+                            // Seletor segmentado Entrada / Saída / Ajuste
+                            Rectangle {
+                                height: 36px;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: Theme.surface-header;
+
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 3px;
+
+                                    for op[idx] in ["+ Entrada (+)", "− Saída (-)", "Ajuste (inventário)"] : Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 28px;
+                                        border-radius: 6px;
+                                        background: root.stock-op-mode == idx ? Theme.primary
+                                            : (op-touch.has-hover ? Theme.surface : transparent);
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: op;
+                                            font-size: 12px;
+                                            font-weight: root.stock-op-mode == idx ? 700 : 600;
+                                            color: root.stock-op-mode == idx ? #ffffff : Theme.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        op-touch := TouchArea {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.stock-op-mode = idx;
+                                                root.confirm-stock-adjust = false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.stock-op-mode == 2 : NoticeBox {
+                                warning: true;
+                                text: "Atenção: o ajuste SUBSTITUI o saldo atual (" + root.stock-selected-current + ") pela nova contagem física informada abaixo.";
+                            }
+
+                            VerticalLayout {
                                 spacing: 5px;
                                 HelpLabel {
                                     label: root.stock-op-mode == 0 ? "Quantidade a adicionar *"
@@ -313,87 +393,109 @@ export component StockView inherits VerticalLayout {
                                 }
                                 FormInput { placeholder-text: "Ex.: 10"; text <=> root.stock-amount; }
                             }
+
                             VerticalLayout {
-                                horizontal-stretch: 2;
                                 spacing: 5px;
                                 HelpLabel { label: "Motivo *"; help: "Obrigatório. Exemplo: compra fornecedor X, avaria, contagem mensal."; }
                                 FormInput { placeholder-text: "Ex.: Compra fornecedor, inventário..."; text <=> root.stock-reason; }
                             }
-                        }
 
-                        HorizontalLayout {
-                            spacing: 8px;
-                            if root.stock-op-mode == 0 : ActionButton {
-                                text: "Registrar entrada";
-                                primary: true;
-                                clicked => { root.stock-entry(); }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.stock-op-mode == 0 : ActionButton {
+                                    text: "Registrar entrada (+)";
+                                    primary: true;
+                                    clicked => { root.stock-entry(); }
+                                }
+                                if root.stock-op-mode == 1 : ActionButton {
+                                    text: "Registrar saída (-)";
+                                    primary: true;
+                                    clicked => { root.stock-exit(); }
+                                }
+                                if root.stock-op-mode == 2 : ConfirmDangerButton {
+                                    label: "Aplicar ajuste";
+                                    prompt: "Substituir saldo (" + root.stock-selected-current + ") pela contagem?";
+                                    confirm-label: "Sim, ajustar";
+                                    confirming <=> root.confirm-stock-adjust;
+                                    confirmed => { root.stock-adjust(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
                             }
-                            if root.stock-op-mode == 1 : ActionButton {
-                                text: "Registrar saída";
-                                primary: true;
-                                clicked => { root.stock-exit(); }
+
+                            Text {
+                                text: "* Campos marcados com * são obrigatórios.";
+                                font-size: 11px;
+                                color: Theme.text-muted;
                             }
-                            if root.stock-op-mode == 2 : ConfirmDangerButton {
-                                label: "Aplicar ajuste";
-                                prompt: "Substituir saldo (" + root.stock-selected-current + ") pela contagem?";
-                                confirm-label: "Sim, ajustar";
-                                confirming <=> root.confirm-stock-adjust;
-                                confirmed => { root.stock-adjust(); }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
                         }
                     }
-                }
 
-                Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 10px;
+                    // Coluna direita: Histórico de movimentações
+                    Card {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
 
-                        HorizontalLayout {
-                            spacing: 8px;
-                            SectionTitle { text: "Histórico de movimentações"; font-size: 14px; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
-                            CountPill { text: root.movements.length == 1 ? "1 registro" : root.movements.length + " registros"; }
-                        }
-
-                        TableHead {
                             HorizontalLayout {
-                                width: parent.width;
-                                height: parent.height;
-                                padding-left: 12px;
-                                padding-right: 12px;
                                 spacing: 8px;
-                                Text { text: "Data"; width: 130px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { text: "Tipo"; width: 90px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { text: "Qtd."; width: 65px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                                Text { text: "Saldo"; width: 65px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                                Text { text: "Motivo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    SectionTitle { text: "Histórico de movimentações"; font-size: 15px; }
+                                    Text { text: "Registro permanente e imutável de todas as alterações."; font-size: 12px; color: Theme.text-muted; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    CountPill { text: root.movements.length == 1 ? "1 registro" : root.movements.length + " registros"; }
+                                }
                             }
-                        }
 
-                        for movement in root.movements : ListRow {
-                            height: 36px;
-                            HorizontalLayout {
-                                width: parent.width;
-                                height: parent.height;
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                spacing: 8px;
-                                Text { text: movement.occurred; width: 130px; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
-                                Text { text: movement.kind; width: 90px; font-size: 12px; font-weight: 600; vertical-alignment: center; color: Theme.text; }
-                                Text { text: movement.delta; width: 65px; font-size: 12px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
-                                Text { text: movement.balance; width: 65px; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
-                                Text { text: movement.reason; horizontal-stretch: 1; font-size: 12px; overflow: elide; vertical-alignment: center; color: Theme.text-muted; }
+                            TableHead {
+                                HorizontalLayout {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    Text { text: "Data e hora"; width: 120px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: "Tipo"; width: 85px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: "Qtd."; width: 55px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { text: "Saldo"; width: 55px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { text: "Motivo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                }
                             }
-                        }
-                        if root.movements.length == 0 : Text {
-                            height: 44px;
-                            text: "Nenhuma movimentação registrada para este produto.";
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            font-size: 13px;
-                            color: Theme.text-muted;
+
+                            for movement in root.movements : ListRow {
+                                height: 36px;
+                                HorizontalLayout {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    Text { text: movement.occurred; width: 120px; font-size: 12px; vertical-alignment: center; color: Theme.text-muted; }
+                                    Text { text: movement.kind; width: 85px; font-size: 12px; font-weight: 600; vertical-alignment: center; color: Theme.text; }
+                                    Text { text: movement.delta; width: 55px; font-size: 12px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                                    Text { text: movement.balance; width: 55px; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+                                    Text { text: movement.reason; horizontal-stretch: 1; font-size: 12px; overflow: elide; vertical-alignment: center; color: Theme.text-muted; }
+                                }
+                            }
+
+                            if root.movements.length == 0 : Text {
+                                height: 44px;
+                                text: "Nenhuma movimentação registrada para este produto.";
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                font-size: 13px;
+                                color: Theme.text-muted;
+                            }
+
+                            Text {
+                                text: root.movements.length == 1 ? "Mostrando 1 de 1 registro" : "Mostrando " + root.movements.length + " registros";
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                            }
                         }
                     }
                 }

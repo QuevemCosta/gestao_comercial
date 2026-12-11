@@ -3,7 +3,7 @@ import {
     CustomerRow, Theme, FormInput, FormTextArea, BlockHeader, SegmentedToggle,
     Card, SectionTitle, FieldLabel, HelpLabel, ActionButton, LinkButton,
     ListRow, TableHead, StatusBadge, RefreshButton, CountPill, RowActionButton,
-    EmptyState
+    EmptyState, SummaryRow, PanelButton
 } from "../components.slint";
 
 export component CustomersView inherits VerticalLayout {
@@ -174,166 +174,239 @@ export component CustomersView inherits VerticalLayout {
 
         ScrollView {
             vertical-stretch: 1;
-            VerticalLayout {
+            content-width: self.visible-width;
+            HorizontalLayout {
                 padding-right: 6px;
                 padding-bottom: 12px;
                 spacing: 14px;
 
-                // Bloco 1: Identificação e contato
-                Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
+                // Coluna esquerda: Dados, Endereço, Observações
+                VerticalLayout {
+                    horizontal-stretch: 2;
+                    alignment: start;
+                    spacing: 14px;
 
-                        BlockHeader {
-                            icon: "1";
-                            title: "Dados do cliente";
-                            subtitle: "Identificação e canais de contato. Informe pelo menos telefone ou WhatsApp.";
-                        }
+                    // Bloco 1: Identificação e contato
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
 
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                HelpLabel { label: "Nome completo ou razão social *"; help: "Nome da pessoa ou da empresa como deve aparecer nos pedidos."; }
-                                FormInput { placeholder-text: "Ex.: Ana Paula Lima ou Loja Central Ltda"; text <=> root.customer-name; }
+                            BlockHeader {
+                                icon: "1";
+                                title: "1. Dados do cliente";
+                                subtitle: "Identificação e canais de contato. Informe pelo menos telefone ou WhatsApp.";
                             }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                min-width: 240px;
-                                spacing: 5px;
-                                HelpLabel { label: "Tipo de pessoa *"; help: "Define o formato do documento (CPF para pessoa física, CNPJ para jurídica)."; }
-                                SegmentedToggle {
-                                    option-a: "Pessoa física";
-                                    option-b: "Pessoa jurídica";
-                                    current-index <=> root.customer-person-index;
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Nome completo ou razão social *"; help: "Nome da pessoa ou da empresa como deve aparecer nos pedidos."; }
+                                    FormInput { placeholder-text: "Ex.: Ana Paula Lima ou Loja Central Ltda"; text <=> root.customer-name; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 220px;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Tipo de pessoa *"; help: "Define o formato do documento (CPF para pessoa física, CNPJ para jurídica)."; }
+                                    SegmentedToggle {
+                                        option-a: "Pessoa física";
+                                        option-b: "Pessoa jurídica";
+                                        current-index <=> root.customer-person-index;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HelpLabel {
+                                        label: root.customer-person-index == 0 ? "CPF (opcional)" : "CNPJ (opcional)";
+                                        help: "Opcional. Só pode haver um cadastro por documento. Pode digitar somente números.";
+                                    }
+                                    FormInput {
+                                        placeholder-text: root.customer-person-index == 0 ? "Ex.: 529.982.247-25" : "Ex.: 11.222.333/0001-81";
+                                        text <=> root.customer-document;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Telefone *"; help: "Com DDD. É obrigatório informar telefone ou WhatsApp."; }
+                                    FormInput { placeholder-text: "Ex.: (85) 3333-4444"; text <=> root.customer-phone; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HelpLabel { label: "WhatsApp *"; help: "Número com DDD para contato rápido. Pode ser igual ao telefone."; }
+                                    FormInput { placeholder-text: "Ex.: (85) 99999-8888"; text <=> root.customer-whatsapp; }
                                 }
                             }
                         }
+                    }
 
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel {
-                                    label: root.customer-person-index == 0 ? "CPF (opcional)" : "CNPJ (opcional)";
-                                    help: "Opcional. Só pode haver um cadastro por documento. Pode digitar somente números.";
+                    // Bloco 2: Endereço padrão
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+
+                            BlockHeader {
+                                icon: "2";
+                                title: "2. Endereço padrão";
+                                subtitle: "Opcional — preenchido automaticamente nos pedidos de entrega deste cliente.";
+                            }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 4;
+                                    spacing: 5px;
+                                    FieldLabel { text: "Logradouro"; }
+                                    FormInput { placeholder-text: "Ex.: Rua das Flores"; text <=> root.customer-street; }
                                 }
-                                FormInput {
-                                    placeholder-text: root.customer-person-index == 0 ? "Ex.: 529.982.247-25" : "Ex.: 11.222.333/0001-81";
-                                    text <=> root.customer-document;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 110px;
+                                    spacing: 5px;
+                                    FieldLabel { text: "Número"; }
+                                    FormInput { placeholder-text: "Ex.: 120"; text <=> root.customer-number; }
                                 }
                             }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "Telefone *"; help: "Com DDD. É obrigatório informar telefone ou WhatsApp."; }
-                                FormInput { placeholder-text: "Ex.: (85) 3333-4444"; text <=> root.customer-phone; }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    FieldLabel { text: "Bairro"; }
+                                    FormInput { placeholder-text: "Ex.: Centro"; text <=> root.customer-neighborhood; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    FieldLabel { text: "Complemento"; }
+                                    FormInput { placeholder-text: "Ex.: Apto 202, Bloco B"; text <=> root.customer-complement; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    FieldLabel { text: "Cidade"; }
+                                    FormInput { placeholder-text: "Ex.: Fortaleza"; text <=> root.customer-city; }
+                                }
                             }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "WhatsApp *"; help: "Número com DDD para contato rápido. Pode ser igual ao telefone."; }
-                                FormInput { placeholder-text: "Ex.: (85) 99999-8888"; text <=> root.customer-whatsapp; }
+                        }
+                    }
+
+                    // Bloco 3: Observações
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+
+                            BlockHeader {
+                                icon: "3";
+                                title: "3. Observações";
+                                subtitle: "Informações internas sobre preferências de horário ou instruções de acesso.";
+                            }
+
+                            FormTextArea {
+                                placeholder-text: "Adicione observações importantes sobre este cliente...";
+                                text <=> root.customer-notes;
                             }
                         }
                     }
                 }
 
-                // Bloco 2: Endereço padrão
-                Card {
-                    VerticalLayout {
+                // Coluna direita: Resumo do Cliente
+                VerticalLayout {
+                    width: 330px;
+                    horizontal-stretch: 0;
+                    alignment: start;
+
+                    Card {
+                        VerticalLayout {
                         padding: 18px;
-                        spacing: 12px;
+                        spacing: 14px;
 
-                        BlockHeader {
-                            icon: "2";
-                            title: "Endereço padrão";
-                            subtitle: "Opcional — preenchido automaticamente nos pedidos de entrega deste cliente.";
+                        VerticalLayout {
+                            spacing: 2px;
+                            SectionTitle { text: "Resumo do Cliente"; font-size: 15px; }
+                            Text { text: "Informações básicas e contato"; font-size: 12px; color: Theme.text-muted; }
                         }
 
-                        HorizontalLayout {
-                            spacing: 14px;
+                        Rectangle {
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
+
                             VerticalLayout {
-                                horizontal-stretch: 4;
-                                spacing: 5px;
-                                FieldLabel { text: "Logradouro"; }
-                                FormInput { placeholder-text: "Ex.: Rua das Flores"; text <=> root.customer-street; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                min-width: 110px;
-                                spacing: 5px;
-                                FieldLabel { text: "Número"; }
-                                FormInput { placeholder-text: "Ex.: 120"; text <=> root.customer-number; }
+                                padding: 12px;
+                                spacing: 8px;
+
+                                SummaryRow {
+                                    label: "Tipo de cliente";
+                                    value: root.customer-person-index == 0 ? "Pessoa física" : "Pessoa jurídica";
+                                }
+                                SummaryRow {
+                                    label: "Nome";
+                                    value: root.customer-name != "" ? root.customer-name : "Aguardando preenchimento...";
+                                    muted: root.customer-name == "";
+                                }
+                                SummaryRow {
+                                    label: "Contato principal";
+                                    value: root.customer-whatsapp != "" ? root.customer-whatsapp
+                                        : (root.customer-phone != "" ? root.customer-phone : "Pendente");
+                                    muted: root.customer-whatsapp == "" && root.customer-phone == "";
+                                }
+
+                                Rectangle { height: 1px; background: Theme.border; }
+
+                                HorizontalLayout {
+                                    height: 24px;
+                                    Text { text: "Status"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    StatusBadge { text: root.customer-active ? "Ativo" : "Inativo"; }
+                                }
+                                SummaryRow {
+                                    label: "Histórico";
+                                    value: root.customer-id == "" ? "Novo cadastro" : "Cadastro existente";
+                                }
                             }
                         }
 
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                FieldLabel { text: "Bairro"; }
-                                FormInput { placeholder-text: "Ex.: Centro"; text <=> root.customer-neighborhood; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                FieldLabel { text: "Complemento"; }
-                                FormInput { placeholder-text: "Ex.: Apto 202, Bloco B"; text <=> root.customer-complement; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                FieldLabel { text: "Cidade"; }
-                                FormInput { placeholder-text: "Ex.: Fortaleza"; text <=> root.customer-city; }
-                            }
+                        PanelButton {
+                            text: "Salvar cliente  →";
+                            primary: true;
+                            clicked => { root.save-customer(); }
+                        }
+
+                        if root.customer-id == "" : PanelButton {
+                            text: "Limpar campos";
+                            clicked => { root.new-customer(); }
+                        }
+                        if root.customer-id != "" : PanelButton {
+                            text: "Descartar alterações";
+                            clicked => { root.customer-tab = 0; }
+                        }
+                        if root.customer-id != "" : PanelButton {
+                            text: root.customer-active ? "Desativar" : "Reativar";
+                            clicked => { root.toggle-customer(root.customer-id); }
+                        }
+
+                        Text {
+                            text: "* Campos marcados com * são obrigatórios.";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
                         }
                     }
                 }
-
-                // Bloco 3: Observações
-                Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 10px;
-
-                        BlockHeader {
-                            icon: "3";
-                            title: "Observações";
-                            subtitle: "Informações internas sobre preferências de horário ou instruções de acesso.";
-                        }
-
-                        FormTextArea {
-                            placeholder-text: "Adicione observações importantes sobre este cliente...";
-                            text <=> root.customer-notes;
-                        }
-                    }
-                }
-
-                // Rodapé padronizado
-                HorizontalLayout {
-                    spacing: 10px;
-                    vertical-stretch: 0;
-
-                    Text {
-                        text: "Campos marcados com * são obrigatórios.";
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                        vertical-alignment: center;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-
-                    if root.customer-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-customer(); } }
-                    if root.customer-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.customer-tab = 0; } }
-                    if root.customer-id != "" : ActionButton {
-                        text: root.customer-active ? "Desativar" : "Reativar";
-                        clicked => { root.toggle-customer(root.customer-id); }
-                    }
-                    ActionButton { text: "Salvar cliente"; primary: true; clicked => { root.save-customer(); } }
                 }
             }
         }

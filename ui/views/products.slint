@@ -3,7 +3,7 @@ import {
     ProductRow, CategoryRow, Theme, FormInput, FormChoice, FormTextArea,
     BlockHeader, Card, SectionTitle, HelpLabel, ActionButton, LinkButton,
     ListRow, TableHead, StatusBadge, RefreshButton, CountPill, RowActionButton,
-    EmptyState
+    EmptyState, SummaryRow, PanelButton
 } from "../components.slint";
 
 export component ProductsView inherits VerticalLayout {
@@ -262,180 +262,222 @@ export component ProductsView inherits VerticalLayout {
 
         ScrollView {
             vertical-stretch: 1;
-            VerticalLayout {
+            content-width: self.visible-width;
+            HorizontalLayout {
                 padding-right: 6px;
                 padding-bottom: 12px;
                 spacing: 14px;
 
-                // Bloco 1: Identificação
-                Card {
-                    VerticalLayout {
+                // Coluna esquerda: Identificação + Estoque
+                VerticalLayout {
+                    horizontal-stretch: 2;
+                    spacing: 14px;
+
+                    // Bloco 1: Identificação
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+
+                            BlockHeader {
+                                icon: "1";
+                                title: "1. Identificação do produto";
+                                subtitle: "Código interno, nome comercial, categoria e descrição.";
+                            }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 150px;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Código (SKU) *"; help: "Código curto que identifica o produto. Exemplo: CAD-01. Use letras e números, sem espaços."; }
+                                    FormInput { placeholder-text: "Ex.: CAD-01"; text <=> root.product-sku; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 3;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Nome do produto *"; help: "Nome que aparece nos pedidos e vendas. Exemplo: Cadeira plástica branca."; }
+                                    FormInput { placeholder-text: "Ex.: Cadeira plástica branca"; text <=> root.product-name; }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Categoria"; help: "Grupo ao qual o produto pertence, para facilitar buscas e relatórios."; }
+                                    FormChoice { model: root.category-options; current-index <=> root.product-category-index; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 140px;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Unidade de medida *"; help: "Como o produto é contado. Exemplos: un, cx, kg, m."; }
+                                    FormInput { placeholder-text: "Ex.: un, cx, kg"; text <=> root.product-unit; }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 5px;
+                                HelpLabel { label: "Descrição"; help: "Detalhes opcionais, como cor, material ou medidas."; }
+                                FormTextArea {
+                                    placeholder-text: "Detalhes opcionais sobre o produto (cor, material, medidas)...";
+                                    text <=> root.product-description;
+                                }
+                            }
+                        }
+                    }
+
+                    // Bloco 2: Controle de estoque
+                    Card {
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+
+                            BlockHeader {
+                                icon: "2";
+                                title: "2. Controle de estoque";
+                                subtitle: root.product-id == ""
+                                    ? "Defina o saldo inicial (opcional) e o limite para alerta de reposição."
+                                    : "Acompanhe o saldo atual e ajuste o estoque mínimo de reposição.";
+                            }
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                if root.product-id == "" : VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Estoque inicial (opcional)"; help: "Cria automaticamente a entrada inicial no estoque. Deixe 0 para lançar depois."; }
+                                    FormInput { placeholder-text: "Ex.: 0"; text <=> root.product-initial-stock; }
+                                }
+                                if root.product-id != "" : VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Para alterar com histórico, use Movimentar estoque."; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            height: 36px;
+                                            border-radius: 6px;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            background: Theme.surface-header;
+                                            Text {
+                                                x: 10px;
+                                                width: parent.width - 20px;
+                                                height: parent.height;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                font-weight: 600;
+                                                color: Theme.text;
+                                                text: root.product-stock;
+                                            }
+                                        }
+                                        ActionButton {
+                                            text: "Movimentar estoque";
+                                            clicked => { root.open-product-stock(root.product-id); }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 5px;
+                                    HelpLabel { label: "Estoque mínimo *"; help: "Abaixo desta quantidade o produto aparece como estoque baixo. Exemplo: 5."; }
+                                    FormInput { placeholder-text: "Ex.: 5"; text <=> root.product-min-stock; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Coluna direita: Preços e Resumo
+                VerticalLayout {
+                    width: 330px;
+                    horizontal-stretch: 0;
+                    alignment: start;
+
+                    Card {
+                        VerticalLayout {
                         padding: 18px;
-                        spacing: 12px;
+                        spacing: 14px;
 
-                        BlockHeader {
-                            icon: "1";
-                            title: "Identificação do produto";
-                            subtitle: "Código interno, nome comercial, categoria e descrição.";
-                        }
-
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                min-width: 150px;
-                                spacing: 5px;
-                                HelpLabel { label: "Código (SKU) *"; help: "Código curto que identifica o produto. Exemplo: CAD-01. Use letras e números, sem espaços."; }
-                                FormInput { placeholder-text: "Ex.: CAD-01"; text <=> root.product-sku; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 3;
-                                spacing: 5px;
-                                HelpLabel { label: "Nome do produto *"; help: "Nome que aparece nos pedidos e vendas. Exemplo: Cadeira plástica branca."; }
-                                FormInput { placeholder-text: "Ex.: Cadeira plástica branca"; text <=> root.product-name; }
-                            }
-                        }
-
-                        HorizontalLayout {
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                HelpLabel { label: "Categoria"; help: "Grupo ao qual o produto pertence, para facilitar buscas e relatórios."; }
-                                FormChoice { model: root.category-options; current-index <=> root.product-category-index; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                min-width: 140px;
-                                spacing: 5px;
-                                HelpLabel { label: "Unidade de medida *"; help: "Como o produto é contado. Exemplos: un, cx, kg, m."; }
-                                FormInput { placeholder-text: "Ex.: un, cx, kg"; text <=> root.product-unit; }
-                            }
+                        VerticalLayout {
+                            spacing: 2px;
+                            SectionTitle { text: "Preços e Resumo"; font-size: 15px; }
+                            Text { text: "Valores de custo, venda e resumo"; font-size: 12px; color: Theme.text-muted; }
                         }
 
                         VerticalLayout {
                             spacing: 5px;
-                            HelpLabel { label: "Descrição"; help: "Detalhes opcionais, como cor, material ou medidas."; }
-                            FormTextArea {
-                                placeholder-text: "Detalhes opcionais sobre o produto (cor, material, medidas)...";
-                                text <=> root.product-description;
-                            }
-                        }
-                    }
-                }
-
-                // Bloco 2: Preços
-                Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
-
-                        BlockHeader {
-                            icon: "2";
-                            title: "Preços";
-                            subtitle: "Valores de custo e venda por unidade.";
+                            HelpLabel { label: "Preço de compra (R$) *"; help: "Quanto você paga ao fornecedor por unidade. Exemplo: 10,00."; }
+                            FormInput { placeholder-text: "Ex.: 10,00"; text <=> root.product-purchase; }
                         }
 
-                        HorizontalLayout {
-                            spacing: 14px;
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Preço de venda (R$) *"; help: "Valor cobrado do cliente por unidade. Exemplo: 25,00."; }
+                            FormInput { placeholder-text: "Ex.: 25,00"; text <=> root.product-sale; }
+                        }
+
+                        Rectangle {
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-header;
+
                             VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "Preço de compra (R$) *"; help: "Quanto você paga ao fornecedor por unidade. Exemplo: 10,00."; }
-                                FormInput { placeholder-text: "Ex.: 10,00"; text <=> root.product-purchase; }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "Preço de venda (R$) *"; help: "Valor cobrado do cliente por unidade. Exemplo: 25,00."; }
-                                FormInput { placeholder-text: "Ex.: 25,00"; text <=> root.product-sale; }
-                            }
-                        }
-                    }
-                }
+                                padding: 12px;
+                                spacing: 8px;
 
-                // Bloco 3: Estoque
-                Card {
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
-
-                        BlockHeader {
-                            icon: "3";
-                            title: "Controle de estoque";
-                            subtitle: root.product-id == ""
-                                ? "Defina o saldo inicial (opcional) e o limite para alerta de reposição."
-                                : "Acompanhe o saldo atual e ajuste o estoque mínimo de reposição.";
-                        }
-
-                        HorizontalLayout {
-                            spacing: 14px;
-                            if root.product-id == "" : VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "Estoque inicial (opcional)"; help: "Cria automaticamente a entrada inicial no estoque. Deixe 0 para lançar depois."; }
-                                FormInput { placeholder-text: "Ex.: 0"; text <=> root.product-initial-stock; }
-                            }
-                            if root.product-id != "" : VerticalLayout {
-                                horizontal-stretch: 2;
-                                spacing: 5px;
-                                HelpLabel { label: "Estoque atual"; help: "Quantidade disponível hoje. Para alterar com histórico, use Movimentar estoque."; }
+                                SummaryRow {
+                                    label: root.product-id == "" ? "Estoque inicial" : "Estoque atual";
+                                    value: root.product-id == ""
+                                        ? (root.product-initial-stock == "" ? "0 " : root.product-initial-stock + " ") + root.product-unit
+                                        : root.product-stock;
+                                }
+                                SummaryRow {
+                                    label: "Estoque mínimo";
+                                    value: (root.product-min-stock == "" ? "0 " : root.product-min-stock + " ") + root.product-unit;
+                                }
                                 HorizontalLayout {
-                                    spacing: 8px;
-                                    Rectangle {
-                                        horizontal-stretch: 1;
-                                        height: 36px;
-                                        border-radius: 6px;
-                                        border-width: 1px;
-                                        border-color: Theme.border;
-                                        background: Theme.surface-header;
-                                        Text {
-                                            x: 10px;
-                                            width: parent.width - 20px;
-                                            height: parent.height;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            font-weight: 600;
-                                            color: Theme.text;
-                                            text: root.product-stock;
-                                        }
-                                    }
-                                    ActionButton {
-                                        text: "Movimentar estoque";
-                                        clicked => { root.open-product-stock(root.product-id); }
-                                    }
+                                    height: 24px;
+                                    Text { text: "Status"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    StatusBadge { text: root.product-active ? "Ativo" : "Inativo"; }
                                 }
                             }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 5px;
-                                HelpLabel { label: "Estoque mínimo *"; help: "Abaixo desta quantidade o produto aparece como estoque baixo. Exemplo: 5."; }
-                                FormInput { placeholder-text: "Ex.: 5"; text <=> root.product-min-stock; }
-                            }
+                        }
+
+                        PanelButton {
+                            text: "Salvar produto  →";
+                            primary: true;
+                            clicked => { root.save-product(); }
+                        }
+
+                        if root.product-id == "" : PanelButton {
+                            text: "Limpar campos";
+                            clicked => { root.new-product(); }
+                        }
+                        if root.product-id != "" : PanelButton {
+                            text: "Descartar alterações";
+                            clicked => { root.product-tab = 0; }
+                        }
+                        if root.product-id != "" : PanelButton {
+                            text: root.product-active ? "Desativar" : "Reativar";
+                            clicked => { root.toggle-product(root.product-id); }
+                        }
+
+                        Text {
+                            text: "* Campos marcados com * são obrigatórios.";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
                         }
                     }
                 }
-
-                // Rodapé padronizado
-                HorizontalLayout {
-                    spacing: 10px;
-                    vertical-stretch: 0;
-
-                    Text {
-                        text: "Campos marcados com * são obrigatórios.";
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                        vertical-alignment: center;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-
-                    if root.product-id == "" : ActionButton { text: "Limpar campos"; clicked => { root.new-product(); } }
-                    if root.product-id != "" : ActionButton { text: "Descartar alterações"; clicked => { root.product-tab = 0; } }
-                    if root.product-id != "" : ActionButton {
-                        text: root.product-active ? "Desativar" : "Reativar";
-                        clicked => { root.toggle-product(root.product-id); }
-                    }
-                    ActionButton { text: "Salvar produto"; primary: true; clicked => { root.save-product(); } }
                 }
             }
         }

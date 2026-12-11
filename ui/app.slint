@@ -330,6 +330,11 @@ export component MainWindow inherits Window {
     in-out property <string> rental-title: "Nova locação";
     in-out property <string> rental-status: "";
     in-out property <string> rental-summary: "";
+    in-out property <string> rental-period-text: "";
+    in-out property <string> rental-total-amount: "R$ 0,00";
+    in-out property <string> rental-paid-amount: "R$ 0,00";
+    in-out property <string> rental-payment-status: "Pendente";
+    in-out property <string> rental-outstanding-units: "0";
     in-out property <[RentalLineRow]> rental-lines: [];
     in-out property <[string]> rental-line-options: [];
     in-out property <[PaymentRow]> rental-payments: [];
@@ -960,6 +965,11 @@ export component MainWindow inherits Window {
                     rental-title: root.rental-title;
                     rental-status: root.rental-status;
                     rental-summary: root.rental-summary;
+                    rental-period-text: root.rental-period-text;
+                    rental-total-amount: root.rental-total-amount;
+                    rental-paid-amount: root.rental-paid-amount;
+                    rental-payment-status: root.rental-payment-status;
+                    rental-outstanding-units: root.rental-outstanding-units;
                     rental-lines: root.rental-lines;
                     rental-line-options: root.rental-line-options;
                     rental-payments: root.rental-payments;

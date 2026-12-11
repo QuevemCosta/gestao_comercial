@@ -118,16 +118,63 @@ export component ReportsView inherits VerticalLayout {
                     height: parent.height;
                     padding-left: 12px;
                     padding-right: 12px;
-                    spacing: 8px;
-                    Text { text: header.c1; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
-                    Text { text: header.c2; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
-                    Text { text: header.c3; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
-                    Text { text: header.c4; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
-                    Text { text: header.c5; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; overflow: elide; vertical-alignment: center; }
+                    spacing: 12px;
+                    Text {
+                        text: header.c1;
+                        horizontal-stretch: header.c3 == "" ? 2 : 1;
+                        preferred-width: 0px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: header.c2;
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        horizontal-alignment: header.c3 == "" ? right : left;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if header.c3 != "" : Text {
+                        text: header.c3;
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if header.c4 != "" : Text {
+                        text: header.c4;
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if header.c5 != "" : Text {
+                        text: header.c5;
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
                 }
             }
             ScrollView {
                 vertical-stretch: 1;
+                content-width: self.visible-width;
                 VerticalLayout {
                     spacing: 2px;
                     for row in root.report-rows : ListRow {
@@ -137,12 +184,54 @@ export component ReportsView inherits VerticalLayout {
                             height: parent.height;
                             padding-left: 12px;
                             padding-right: 12px;
-                            spacing: 8px;
-                            Text { text: row.c1; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                            Text { text: row.c2; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                            Text { text: row.c3; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                            Text { text: row.c4; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
-                            Text { text: row.c5; horizontal-stretch: 1; font-size: 13px; overflow: elide; vertical-alignment: center; color: Theme.text; }
+                            spacing: 12px;
+                            Text {
+                                text: row.c1;
+                                horizontal-stretch: (root.report-header.length > 0 && root.report-header[0].c3 == "") ? 2 : 1;
+                                preferred-width: 0px;
+                                font-size: 13px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: row.c2;
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                font-size: 13px;
+                                font-weight: (root.report-header.length > 0 && root.report-header[0].c3 == "") ? 600 : 400;
+                                horizontal-alignment: (root.report-header.length > 0 && root.report-header[0].c3 == "") ? right : left;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.report-header.length > 0 && root.report-header[0].c3 != "" : Text {
+                                text: row.c3;
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                font-size: 13px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.report-header.length > 0 && root.report-header[0].c4 != "" : Text {
+                                text: row.c4;
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                font-size: 13px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.report-header.length > 0 && root.report-header[0].c5 != "" : Text {
+                                text: row.c5;
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                font-size: 13px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
                         }
                     }
                     if root.report-rows.length == 0 : EmptyState {
