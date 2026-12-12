@@ -34,7 +34,7 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 ## Requisitos (Usuário Final)
 
 - **Sistema operacional**: Windows 10 ou 11 (64 bits).
-- **Dependências externas**: nenhuma. O SQLite (compilado com `rusqlite` `bundled`), o servidor Axum e a interface gráfica Slint estão embutidos nos executáveis.
+- **Dependências externas**: nenhuma pré-instalação manual necessária. O SQLite (compilado com `rusqlite` `bundled`), o servidor Axum e a interface gráfica Slint estão embutidos nos executáveis, e o instalador verifica/instala automaticamente o **Microsoft Visual C++ Redistributable (x64)** caso ainda não esteja presente na máquina.
 
 ---
 
@@ -212,7 +212,9 @@ gestao_comercial/
 ├── assets/
 │   └── icon.ico                   # Ícone dos executáveis, bandeja do sistema e instalador
 ├── installer/
-│   └── gestao_comercial.iss       # Script Inno Setup (modos Servidor+Terminal, Terminal e Local)
+│   ├── gestao_comercial.iss       # Script Inno Setup (modos Servidor+Terminal, Terminal e Local)
+│   └── redist/
+│       └── vc_redist.x64.exe      # Runtime Visual C++ (x64) instalado silenciosamente se ausente
 ├── migrations/                    # Esquema SQLite versionado (001 a 008)
 ├── ui/
 │   ├── components.slint           # Structs compartilhadas, tema e componentes reutilizáveis (incl. Sidebar e banners)

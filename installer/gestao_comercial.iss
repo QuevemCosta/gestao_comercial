@@ -51,6 +51,7 @@ Name: "serverautostart"; Description: "Iniciar o servidor automaticamente com o 
 Name: "{app}\Dados"; Permissions: users-modify
 
 [Files]
+Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsVCRedist
 Source: "..\target\release\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: client
 Source: "..\target\release\{#MyServerExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "..\assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -63,6 +64,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; IconFilename:
 Name: "{commonstartup}\Servidor {#MyAppName}"; Filename: "{app}\{#MyServerExe}"; IconFilename: "{app}\icon.ico"; Tasks: serverautostart
 
 [Run]
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalando dependências do Windows (Visual C++ Runtime)..."; Flags: waituntilterminated; Check: NeedsVCRedist
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""Gestao Comercial Servidor"" dir=in action=allow protocol=TCP localport=8080 profile=private"; Flags: runhidden; Tasks: firewall
 Filename: "{app}\{#MyServerExe}"; Description: "Iniciar Servidor da Loja"; Flags: nowait postinstall skipifsilent; Components: server
 Filename: "{app}\{#MyAppExe}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent
@@ -73,6 +75,18 @@ Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""Gestao C
 [Code]
 var
   ServerUrlPage: TInputQueryWizardPage;
+
+function NeedsVCRedist: Boolean;
+var
+  Installed: Cardinal;
+begin
+  Result := True;
+  if RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64', 'Installed', Installed) then
+  begin
+    if (Installed = 1) and FileExists(ExpandConstant('{sys}\vcruntime140.dll')) then
+      Result := False;
+  end;
+end;
 
 procedure InitializeWizard;
 begin
