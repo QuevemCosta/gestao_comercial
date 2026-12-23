@@ -7,6 +7,7 @@ pub mod deliverer;
 pub mod delivery;
 pub mod document;
 pub mod errors;
+pub mod issuer;
 pub mod order;
 pub mod payment;
 pub mod product;

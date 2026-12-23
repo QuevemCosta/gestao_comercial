@@ -152,6 +152,7 @@ Casos de uso organizados por contexto delimitado:
 | `deliveries.rs` | `Deliveries` | Entregadores, criação por pedido, agendamento, atribuição, transições de status, agendas diária/semanal e painel (janela de 2 h para próximas entregas) |
 | `cash_flow.rs` | `CashFlow` | Contas financeiras, categorias de receita/despesa, lançamentos manuais e transferências vinculadas, integração automática com pagamentos e resumos por dia/semana/mês |
 | `reports.rs` | `Reports` | Montagem das 12 tabelas gerenciais somente leitura (`ReportTable`) |
+| `issuer.rs` | `IssuerService` | Cadastro do emitente (Pessoa Jurídica ou Pessoa Física), validação de CPF/CNPJ, endereço, logo e dados fiscais opcionais |
 | `unit_of_work.rs` | `Transactor` / `UnitOfWork` | Abstração transacional agregando os 17 traits de repositório (`begin` para escrita e `begin_read` para leitura) |
 | `clock.rs` | `Clock` / `SystemClock` | Abstração de relógio para controle determinístico de tempo nos testes |
 | `error.rs` | `AppError` | Erros de caso de uso (`Validation`, `NotFound`, `Conflict`, `Storage`) sem vazamento de erros SQLite |
@@ -188,6 +189,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 | `006_deliveries.sql` | `deliverers`, `deliveries`, `delivery_status_history`, `delivery_schedules`, `delivery_assignments` | Índice parcial único para 1 entregador ativo por entrega (`ux_delivery_active_assignment`); triggers de imutabilidade no histórico, encerramento único de atribuições e bloqueio de entregador inativo |
 | `007_cash_flow.sql` | `cash_accounts`, `cash_categories`, `cash_movements` | Seed inicial (3 contas + 10 categorias); `CHECK` de consistência tipo×direção×categoria×origem; índices parciais únicos para origem de pagamento e par de transferência; triggers bloqueando `UPDATE`/`DELETE` em `cash_movements` |
 | `008_multiuser_security_concurrency.sql` | `users`, `sessions`, `idempotency_keys`; colunas `version` (11 tabelas), `user_id`/`entity_uuid` (`audit_log`), `created_by` (5 tabelas transacionais) | Autenticação, sessões revogáveis, idempotência persistente, controle otimista de concorrência (`version >= 1`) e rastreabilidade de autoria |
+| `009_issuer.sql` | `issuer` | Cadastro do emitente (PJ/PF, endereço, contato, logo, responsável e campos fiscais opcionais) |
 
 ### 5.4. Configuração, Logs e Backup (`config.rs`, `logging.rs`, `backup.rs`)
 - **Resolução de pasta (`AppConfig::local_default`)**: testa escrita real (`.teste-escrita`) em `<exe_dir>\Dados`; em caso de falha, usa `%LOCALAPPDATA%\GestaoComercial\data` (ou `dados`).
@@ -211,7 +213,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 - **Clientes, Pedidos, Vendas e Pagamentos**: `/api/v1/customers`, `/api/v1/orders`, `/api/v1/orders/:id/items`, `/api/v1/orders/:id/confirm`, `/api/v1/orders/:id/cancel`, `/api/v1/sales`, `/api/v1/sales/:id/complete`, `/api/v1/sales/:id/cancel`, `/api/v1/sales/:id/payments`.
 - **Locações**: `/api/v1/rentals`, `/api/v1/rentals/:id/cancel`, `/api/v1/rentals/:id/payments`.
 - **Logística**: `/api/v1/deliverers`, `/api/v1/deliveries`, `/api/v1/deliveries/panel` e transições (`assign`, `depart`, `complete`, `fail`, `cancel`).
-- **Fluxo de Caixa e Relatórios (Gerente/Admin)**: `/api/v1/cash/{accounts,balances,categories,movements,income,expense,transfer,summary}` e `/api/v1/reports/:slug`.
+- **Fluxo de Caixa, Relatórios e Emitente**: `/api/v1/cash/{accounts,balances,categories,movements,income,expense,transfer,summary}`, `/api/v1/reports/:slug` e `GET/PUT /api/v1/issuer`.
 - **Backups (Admin)**: `GET/POST /api/v1/admin/backups`.
 - **Idempotência**: operações críticas de escrita aceitam header `Idempotency-Key` (UUIDv7), armazenando status e corpo em `idempotency_keys` para replay seguro em caso de reenvio por falha de rede.
 
@@ -232,7 +234,7 @@ Todas as tabelas utilizam `STRICT`, chaves estrangeiras ativas e `CHECK` constra
 - **`ui/views/`**: contém um arquivo `.slint` dedicado para cada tela (`dashboard.slint`, `orders.slint`, `sales.slint`, `payments.slint`, `customers.slint`, `cash_flow.slint`, `products.slint`, `stock.slint`, `rentals.slint`, `rental_items.slint`, `deliveries.slint`, `deliverers.slint`, `reports.slint`, `settings.slint` e `login.slint`), cada qual com interface explícita de propriedades e callbacks.
 - **`ui/app.slint`**: atua como raiz de composição da interface (`MainWindow`), mantém o contrato de propriedades/callbacks com `presentation/app.rs`, renderiza o shell (`Sidebar`, `OfflineBanner` persistente em `root.is-multiuser && root.server-offline`, `MessageBanner`), roteia entre as telas em `ui/views/` e reexporta `LoginWindow` e as structs compartilhadas.
 - **`presentation/app.rs`**: conecta callbacks de `MainWindow` ao `Controller` (`Rc<RefCell<Controller>>`), gerencia recarga seletiva da tela ativa (`refresh_page`) e integra os eventos SSE e mudanças de estado de conexão à UI via `slint::invoke_from_event_loop`.
-- **`presentation/controller.rs`, `controller/{pdv,logistics,cash_flow,reports,settings}.rs` e `format.rs`**: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
+- **`presentation/controller.rs`, `controller/{pdv,logistics,cash_flow,issuer,reports,settings}.rs` e `format.rs`**: adaptam entradas de formulário para os casos de uso e formatam resultados para os modelos Slint (testáveis sem abrir janela gráfica).
 - **`presentation/receipt.rs` e `presentation/rental_term.rs`**: geração de documentos HTML prontos para impressão no navegador padrão — comprovantes de venda (80 mm / A4) em `<DADOS>\recibos\` e **Termo de Responsabilidade de Locação** (A4, para assinatura do cliente com dados do locatário, itens, período e cláusulas de conservação/ressarcimento) em `<DADOS>\termos\`.
 
 ---

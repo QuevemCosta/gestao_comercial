@@ -73,6 +73,7 @@ pub fn run_with_session(
     wire_deliveries(&ui, &controller);
     wire_cash_flow(&ui, &controller);
     wire_reports(&ui, &controller);
+    wire_issuer(&ui, &controller);
     wire_settings(&ui, &controller);
 
     if let Some(session) = session {
@@ -2538,6 +2539,112 @@ fn wire_settings(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
     });
 }
 
+// ---------- Emitente ----------
+
+fn wire_issuer(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_load_issuer(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        match c.borrow_mut().load_issuer_form() {
+            Ok(form) => {
+                set_issuer_form(&ui, &form);
+                show_message(&ui, "Dados do emitente carregados.", false);
+            }
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_save_issuer(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let form = issuer_form_from_ui(&ui);
+        let outcome = c.borrow_mut().save_issuer(form);
+        report(&ui, &c, outcome);
+    });
+
+    let weak = ui.as_weak();
+    ui.on_pick_issuer_logo(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Selecionar logo do emitente")
+            .add_filter("Imagens", &["png", "jpg", "jpeg", "webp", "gif", "svg"])
+            .pick_file()
+        {
+            ui.set_issuer_logo_path(path.to_string_lossy().as_ref().into());
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.on_pick_issuer_certificate(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Selecionar certificado digital A1")
+            .add_filter("Certificado Digital", &["pfx", "p12"])
+            .pick_file()
+        {
+            ui.set_issuer_certificate_path(path.to_string_lossy().as_ref().into());
+        }
+    });
+}
+
+fn issuer_form_from_ui(ui: &MainWindow) -> crate::presentation::controller::issuer::IssuerForm {
+    crate::presentation::controller::issuer::IssuerForm {
+        person_type_index: ui.get_issuer_person_type_index(),
+        legal_name: ui.get_issuer_legal_name().into(),
+        trade_name: ui.get_issuer_trade_name().into(),
+        document: ui.get_issuer_document().into(),
+        state_registration: ui.get_issuer_ie().into(),
+        municipal_registration: ui.get_issuer_im().into(),
+        street: ui.get_issuer_street().into(),
+        complement: ui.get_issuer_complement().into(),
+        neighborhood: ui.get_issuer_neighborhood().into(),
+        city: ui.get_issuer_city().into(),
+        state: ui.get_issuer_state().into(),
+        postal_code: ui.get_issuer_postal_code().into(),
+        phone: ui.get_issuer_phone().into(),
+        whatsapp: ui.get_issuer_whatsapp().into(),
+        email: ui.get_issuer_email().into(),
+        website: ui.get_issuer_website().into(),
+        logo_path: ui.get_issuer_logo_path().into(),
+        contact_person: ui.get_issuer_contact_person().into(),
+        notes: ui.get_issuer_notes().into(),
+        tax_regime_index: ui.get_issuer_tax_regime_index(),
+        main_cnae: ui.get_issuer_main_cnae().into(),
+        certificate_path: ui.get_issuer_certificate_path().into(),
+        nfce_csc_id: ui.get_issuer_nfce_csc_id().into(),
+        nfce_csc: ui.get_issuer_nfce_csc().into(),
+    }
+}
+
+fn set_issuer_form(ui: &MainWindow, form: &crate::presentation::controller::issuer::IssuerForm) {
+    ui.set_issuer_person_type_index(form.person_type_index);
+    ui.set_issuer_legal_name(form.legal_name.as_str().into());
+    ui.set_issuer_trade_name(form.trade_name.as_str().into());
+    ui.set_issuer_document(form.document.as_str().into());
+    ui.set_issuer_ie(form.state_registration.as_str().into());
+    ui.set_issuer_im(form.municipal_registration.as_str().into());
+    ui.set_issuer_street(form.street.as_str().into());
+    ui.set_issuer_complement(form.complement.as_str().into());
+    ui.set_issuer_neighborhood(form.neighborhood.as_str().into());
+    ui.set_issuer_city(form.city.as_str().into());
+    ui.set_issuer_state(form.state.as_str().into());
+    ui.set_issuer_postal_code(form.postal_code.as_str().into());
+    ui.set_issuer_phone(form.phone.as_str().into());
+    ui.set_issuer_whatsapp(form.whatsapp.as_str().into());
+    ui.set_issuer_email(form.email.as_str().into());
+    ui.set_issuer_website(form.website.as_str().into());
+    ui.set_issuer_logo_path(form.logo_path.as_str().into());
+    ui.set_issuer_contact_person(form.contact_person.as_str().into());
+    ui.set_issuer_notes(form.notes.as_str().into());
+    ui.set_issuer_tax_regime_index(form.tax_regime_index);
+    ui.set_issuer_main_cnae(form.main_cnae.as_str().into());
+    ui.set_issuer_certificate_path(form.certificate_path.as_str().into());
+    ui.set_issuer_nfce_csc_id(form.nfce_csc_id.as_str().into());
+    ui.set_issuer_nfce_csc(form.nfce_csc.as_str().into());
+}
+
 // ---------- Atualização e mensagens ----------
 
 fn stock_action(ui: &MainWindow, controller: &RefCell<Controller>, action: StockAction) {
@@ -2777,6 +2884,10 @@ fn refresh_page(ui: &MainWindow, controller: &RefCell<Controller>) -> Result<(),
         "reports" => {
             ui.set_report_kind_options(model(report_kind_options()));
         }
+        "issuer" => {
+            let form = c.load_issuer_form()?;
+            set_issuer_form(ui, &form);
+        }
         "settings" => {
             let settings = c.settings_view()?;
             ui.set_settings_data_folder(settings.data_folder.as_str().into());
@@ -2886,6 +2997,7 @@ fn page_for(key: &str) -> &'static str {
         "deliverers" => "deliverers",
         "deliveries" => "deliveries",
         "reports" => "reports",
+        "issuer" => "issuer",
         "settings" => "settings",
         _ => "pending",
     }

@@ -52,6 +52,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "multiuser_security_concurrency",
         sql: include_str!("../../../../migrations/008_multiuser_security_concurrency.sql"),
     },
+    Migration {
+        version: 9,
+        name: "issuer",
+        sql: include_str!("../../../../migrations/009_issuer.sql"),
+    },
 ];
 
 /// Versão mais alta que esta build sabe aplicar.

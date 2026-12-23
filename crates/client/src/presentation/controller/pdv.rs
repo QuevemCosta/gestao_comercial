@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::application::catalog::Catalog;
+use crate::application::issuer::IssuerService;
 use crate::application::pdv::{Pdv, PdvCheckoutInput, PdvItemInput, PdvPaymentInput, ReceiptData};
 use crate::domain::payment::PaymentMethod;
 use crate::domain::repositories::ProductFilter;
@@ -381,7 +382,11 @@ impl Controller {
             .filter(|dir| !dir.as_os_str().is_empty())
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let path = receipt::print_receipt_in_browser(&data, &base_dir, "Gestão Comercial")?;
+        let issuer = IssuerService::new(&mut self.db, &self.clock)
+            .get()
+            .map_err(msg)?;
+        let issuer_info = receipt::IssuerPrintInfo::from_issuer(issuer.as_ref());
+        let path = receipt::print_receipt_with_issuer_in_browser(&data, &base_dir, &issuer_info)?;
         Ok(format!("Recibo {} aberto para impressão ({}).", data.sale_number, path.display()))
     }
 

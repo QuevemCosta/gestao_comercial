@@ -28,6 +28,7 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 - **Servidor na Bandeja do Sistema**: na versão release, `gestao_servidor.exe` inicia sem janela de console, exibindo um ícone na bandeja do Windows com status em tempo real e menu para **Parar/Iniciar**, **Reiniciar**, **Realizar backup**, **Abrir pasta de backups** e **Sair**.
 - **Relatórios Gerenciais (12 relatórios + CSV)**: consultas por período ou situação atual com exportação em CSV UTF-8 com BOM e separador `;` (pronto para abrir no Excel em português).
 - **Configurações e Continuidade**: visualização dos caminhos ativos e versão do esquema do banco, backup manual, backup automático diário e restauração segura na inicialização.
+- **Emitente**: cadastro da empresa (Pessoa Jurídica com CNPJ validado, IE/IM) ou profissional autônomo (Pessoa Física com CPF validado), endereço, contatos, logo (incorporada nos recibos de venda e termos de responsabilidade), responsável e campos fiscais opcionais (regime tributário, CNAE, certificado digital A1 e CSC NFC-e).
 
 ---
 
@@ -151,14 +152,14 @@ Os logs operacionais e erros críticos (incluindo hook de pânico) são gravados
 
 ## Telas e Relatórios
 
-### Navegação (17 telas)
+### Navegação (18 telas)
 - **Início**: Painel.
 - **Comercial**: Pedidos, Vendas, Pagamentos, Clientes.
 - **Fluxo de Caixa**: Fluxo de Caixa (extrato, resumo e lançamentos), Contas, Categorias fin.
 - **Estoque**: Produtos, Categorias, Estoque.
 - **Locações**: Locações, Itens de locação.
 - **Logística**: Entregas, Entregadores.
-- **Sistema**: Relatórios, Configurações (inclui gestão de usuários no modo multi-usuário para Admin).
+- **Sistema**: Emitente, Relatórios, Configurações (inclui gestão de usuários no modo multi-usuário para Admin).
 
 ### Relatórios disponíveis (12 tipos)
 
@@ -232,7 +233,7 @@ gestao_comercial/
 
 ### Migrações de Banco de Dados
 
-O esquema usa `PRAGMA user_version` (atualmente na **versão 8**, arquivos `001` a `008` em `migrations/`).
+O esquema usa `PRAGMA user_version` (atualmente na **versão 9**, arquivos `001` a `009` em `migrations/`).
 
 - **Nunca edite migrações já aplicadas.**
 - Toda evolução de esquema deve ser adicionada em um novo arquivo `.sql` numerado sequencialmente e registrada no slice `MIGRATIONS` em `crates/core/src/infrastructure/migrations.rs`.

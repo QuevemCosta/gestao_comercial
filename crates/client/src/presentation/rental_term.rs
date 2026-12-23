@@ -7,7 +7,7 @@ use chrono::NaiveDateTime;
 
 use crate::domain::value_objects::Money;
 
-use super::receipt::{escape_html, open_path_in_os};
+use super::receipt::{escape_html, open_path_in_os, IssuerPrintInfo};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RentalTermItem {
@@ -63,10 +63,41 @@ pub fn format_tax_id(raw: &str) -> String {
 
 /// Gera o documento HTML em formato A4 do Termo de Responsabilidade de Locação para assinatura do cliente.
 pub fn format_rental_term_html(term: &RentalTermData, store_name: &str) -> String {
-    let title = if store_name.trim().is_empty() {
+    let issuer = IssuerPrintInfo::with_name(store_name);
+    format_rental_term_html_with_issuer(term, &issuer)
+}
+
+/// Gera o Termo de Responsabilidade em formato A4 usando os dados completos do emitente.
+pub fn format_rental_term_html_with_issuer(
+    term: &RentalTermData,
+    issuer: &IssuerPrintInfo,
+) -> String {
+    let title = if issuer.display_name.trim().is_empty() {
         "Gestão Comercial"
     } else {
-        store_name.trim()
+        issuer.display_name.trim()
+    };
+    let logo_html = issuer
+        .logo_data_uri
+        .as_deref()
+        .map(|uri| format!("<img src=\"{uri}\" alt=\"Logo\" style=\"max-width:130px;max-height:58px;margin-right:12px;\">"))
+        .unwrap_or_default();
+    let issuer_meta = [
+        issuer.legal_name.as_str(),
+        issuer.document_line.as_str(),
+        issuer.ie_im_line.as_str(),
+        issuer.address.as_str(),
+        issuer.contact_line.as_str(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .map(|s| format!("<div class=\"issuer-meta\">{}</div>", escape_html(s)))
+    .collect::<Vec<_>>()
+    .join("");
+    let issuer_sig_sub = if issuer.contact_person.trim().is_empty() {
+        "LOCADORA — Responsável pelo Atendimento".to_owned()
+    } else {
+        format!("LOCADORA — Resp.: {}", issuer.contact_person.trim())
     };
 
     let doc_text = term
@@ -202,6 +233,14 @@ pub fn format_rental_term_html(term: &RentalTermData, store_name: &str) -> Strin
     font-weight: 700;
     color: #1f2937;
   }}
+  .issuer-brand {{
+    display: flex;
+    align-items: center;
+  }}
+  .issuer-meta {{
+    font-size: 11px;
+    color: #4b5563;
+  }}
   .header .meta {{
     text-align: right;
     font-size: 11.5px;
@@ -316,9 +355,13 @@ pub fn format_rental_term_html(term: &RentalTermData, store_name: &str) -> Strin
   </div>
   <div class="sheet">
     <div class="header">
-      <div>
-        <h1>{title}</h1>
-        <div class="subtitle">TERMO DE RESPONSABILIDADE DE LOCAÇÃO</div>
+      <div class="issuer-brand">
+        {logo_html}
+        <div>
+          <h1>{title}</h1>
+          <div class="subtitle">TERMO DE RESPONSABILIDADE DE LOCAÇÃO</div>
+          {issuer_meta}
+        </div>
       </div>
       <div class="meta">
         <div><strong>Locação Nº:</strong> {rental_number}</div>
@@ -388,7 +431,7 @@ pub fn format_rental_term_html(term: &RentalTermData, store_name: &str) -> Strin
       </div>
       <div class="sig-box">
         <div class="sig-line">{title}</div>
-        <div class="sig-sub">LOCADORA — Responsável pelo Atendimento</div>
+        <div class="sig-sub">{issuer_sig_sub}</div>
       </div>
     </div>
   </div>
@@ -396,6 +439,9 @@ pub fn format_rental_term_html(term: &RentalTermData, store_name: &str) -> Strin
 </html>
 "#,
         title = escape_html(title),
+        logo_html = logo_html,
+        issuer_meta = issuer_meta,
+        issuer_sig_sub = escape_html(&issuer_sig_sub),
         rental_number = escape_html(&term.rental_number),
         status_label = escape_html(&term.status_label),
         issued_at = term.issued_at.format("%d/%m/%Y %H:%M"),
@@ -420,6 +466,16 @@ pub fn save_rental_term_html(
     base_dir: &Path,
     store_name: &str,
 ) -> Result<PathBuf, String> {
+    let issuer = IssuerPrintInfo::with_name(store_name);
+    save_rental_term_html_with_issuer(term, base_dir, &issuer)
+}
+
+/// Salva o termo em `<base_dir>/termos/termo_<numero>.html` usando os dados do emitente.
+pub fn save_rental_term_html_with_issuer(
+    term: &RentalTermData,
+    base_dir: &Path,
+    issuer: &IssuerPrintInfo,
+) -> Result<PathBuf, String> {
     let dir = base_dir.join("termos");
     fs::create_dir_all(&dir).map_err(|err| format!("falha ao criar pasta de termos: {err}"))?;
     let safe_number: String = term
@@ -428,7 +484,7 @@ pub fn save_rental_term_html(
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
         .collect();
     let path = dir.join(format!("termo_{safe_number}.html"));
-    let html = format_rental_term_html(term, store_name);
+    let html = format_rental_term_html_with_issuer(term, issuer);
     fs::write(&path, html).map_err(|err| format!("falha ao gravar termo de responsabilidade: {err}"))?;
     Ok(path)
 }
@@ -440,6 +496,17 @@ pub fn print_rental_term_in_browser(
     store_name: &str,
 ) -> Result<PathBuf, String> {
     let path = save_rental_term_html(term, base_dir, store_name)?;
+    open_path_in_os(&path)?;
+    Ok(path)
+}
+
+/// Salva o termo com dados do emitente e abre no navegador padrão para impressão.
+pub fn print_rental_term_with_issuer_in_browser(
+    term: &RentalTermData,
+    base_dir: &Path,
+    issuer: &IssuerPrintInfo,
+) -> Result<PathBuf, String> {
+    let path = save_rental_term_html_with_issuer(term, base_dir, issuer)?;
     open_path_in_os(&path)?;
     Ok(path)
 }

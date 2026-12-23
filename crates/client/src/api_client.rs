@@ -12,10 +12,11 @@ use gestao_comercial_protocol::{
     CompleteDeliveryRequest, CreateCashAccountRequest, CreateCashCategoryRequest,
     CreateDelivererRequest, CreateDeliveryRequest, CreateOrderRequest, CreateRentalRequest,
     CreateUserRequest, CustomerDto, DelivererDto, DeliveryDto, DeliveryPanelDto, HealthResponse,
-    LoginRequest, LoginResponse, OrderDto, PaymentDto, ProductDto, RecordCashMovementRequest,
-    RecordTransferRequest, RegisterPaymentRequest, RentalDto, ReportTableDto, SaleDto, ServerEvent,
-    SetActiveRequest, SetOrderItemsRequest, StockMovementDto, StockMovementRequest,
-    UpdateUserRequest, UpsertCategoryRequest, UpsertCustomerRequest, UpsertProductRequest, UserDto,
+    IssuerDto, LoginRequest, LoginResponse, OrderDto, PaymentDto, ProductDto,
+    RecordCashMovementRequest, RecordTransferRequest, RegisterPaymentRequest, RentalDto,
+    ReportTableDto, SaleDto, ServerEvent, SetActiveRequest, SetOrderItemsRequest,
+    StockMovementDto, StockMovementRequest, UpdateUserRequest, UpsertCategoryRequest,
+    UpsertCustomerRequest, UpsertIssuerRequest, UpsertProductRequest, UserDto,
 };
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::{Client, Response, StatusCode};
@@ -632,6 +633,32 @@ impl ApiClient {
             .get(self.url(&format!("/api/v1/reports/{slug}")))
             .headers(self.auth_headers(None))
             .query(&[("from", from), ("to", to)])
+            .send()
+            .await
+            .map_err(|err| ApiClientError::Network(err.to_string()))?;
+        Self::parse_response(resp).await
+    }
+
+    // ---------- Emitente ----------
+
+    pub async fn get_issuer(&self) -> Result<Option<IssuerDto>, ApiClientError> {
+        let resp = self
+            .http
+            .get(self.url("/api/v1/issuer"))
+            .headers(self.auth_headers(None))
+            .send()
+            .await
+            .map_err(|err| ApiClientError::Network(err.to_string()))?;
+        Self::parse_response(resp).await
+    }
+
+    pub async fn save_issuer(&self, req: &UpsertIssuerRequest) -> Result<IssuerDto, ApiClientError> {
+        let key = Uuid::now_v7().to_string();
+        let resp = self
+            .http
+            .put(self.url("/api/v1/issuer"))
+            .headers(self.auth_headers(Some(&key)))
+            .json(req)
             .send()
             .await
             .map_err(|err| ApiClientError::Network(err.to_string()))?;

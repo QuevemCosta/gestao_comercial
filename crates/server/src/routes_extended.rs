@@ -13,6 +13,7 @@ use gestao_comercial_core::application::clock::SystemClock;
 use gestao_comercial_core::application::customers::Customers;
 use gestao_comercial_core::application::deliveries::{Deliveries, NewDeliveryInput};
 use gestao_comercial_core::application::error::AppError;
+use gestao_comercial_core::application::issuer::IssuerService;
 use gestao_comercial_core::application::orders::Orders;
 use gestao_comercial_core::application::reports::{ReportKind, Reports};
 use gestao_comercial_core::application::stock::StockControl;
@@ -22,6 +23,7 @@ use gestao_comercial_core::domain::cash_flow::{
 use gestao_comercial_core::domain::customer::{Address, Customer, CustomerData, PersonType};
 use gestao_comercial_core::domain::deliverer::{Deliverer, DelivererData};
 use gestao_comercial_core::domain::delivery::Delivery;
+use gestao_comercial_core::domain::issuer::{Issuer, IssuerData, TaxRegime};
 use gestao_comercial_core::domain::order::Order;
 use gestao_comercial_core::domain::repositories::{
     CashMovementFilter, CustomerFilter, DeliveryFilter, OrderFilter,
@@ -32,10 +34,10 @@ use gestao_comercial_protocol::{
     AccountBalanceDto, AssignDeliveryRequest, CancelReasonRequest, CashAccountDto, CashCategoryDto,
     CashFlowSummaryDto, CashMovementDto, CategoryDto, CompleteDeliveryRequest,
     CreateCashAccountRequest, CreateCashCategoryRequest, CreateDelivererRequest,
-    CreateDeliveryRequest, CustomerDto, DelivererDto, DeliveryDto, DeliveryPanelDto, OrderDto,
-    OrderItemDto, PeriodBucketDto, RecordCashMovementRequest, RecordTransferRequest,
+    CreateDeliveryRequest, CustomerDto, DelivererDto, DeliveryDto, DeliveryPanelDto, IssuerDto,
+    OrderDto, OrderItemDto, PeriodBucketDto, RecordCashMovementRequest, RecordTransferRequest,
     ReportTableDto, Role, ServerEvent, SetActiveRequest, StockMovementDto, UpsertCategoryRequest,
-    UpsertCustomerRequest,
+    UpsertCustomerRequest, UpsertIssuerRequest,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -79,6 +81,8 @@ pub fn extended_router() -> Router<AppState> {
         .route("/api/v1/cash/summary", get(cash_flow_summary))
         // Relatórios (Gerente / Admin)
         .route("/api/v1/reports/:slug", get(build_report))
+        // Emitente
+        .route("/api/v1/issuer", get(get_issuer).put(save_issuer))
 }
 
 // ---------- Categorias e Movimentações ----------
@@ -1147,5 +1151,123 @@ fn cash_movement_to_dto(m: &CashMovement) -> CashMovementDto {
         amount_cents: m.amount().cents(),
         occurred_at: m.occurred_at(),
         description: m.description().to_owned(),
+    }
+}
+
+// ---------- Emitente ----------
+
+async fn get_issuer(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<Option<IssuerDto>>, ApiError> {
+    auth.require_role(Role::Operator)?;
+    let pool = state.pool.clone();
+    let dto = tokio::task::spawn_blocking(move || {
+        pool.read(|db| {
+            let clock = SystemClock;
+            let issuer = IssuerService::new(db, &clock).get()?;
+            match issuer {
+                Some(i) => {
+                    let version = auth_store::current_version_of(db.connection(), "issuer", i.id())?;
+                    Ok(Some(issuer_to_dto(&i, version)))
+                }
+                None => Ok(None),
+            }
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(err.to_string()))?
+    .map_err(ApiError::from)?;
+    Ok(Json(dto))
+}
+
+async fn save_issuer(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<UpsertIssuerRequest>,
+) -> Result<Json<IssuerDto>, ApiError> {
+    auth.require_role(Role::Manager)?;
+    let person_type = PersonType::parse(&req.person_type).ok_or_else(|| {
+        ApiError::bad_request("person_type deve ser 'individual' ou 'company'")
+    })?;
+    let tax_regime = if req.tax_regime.trim().is_empty() {
+        TaxRegime::Unspecified
+    } else {
+        TaxRegime::parse(&req.tax_regime).ok_or_else(|| {
+            ApiError::bad_request("tax_regime inválido")
+        })?
+    };
+
+    let data = IssuerData {
+        person_type,
+        legal_name: req.legal_name,
+        trade_name: req.trade_name,
+        document: req.document,
+        state_registration: req.state_registration,
+        municipal_registration: req.municipal_registration,
+        street: req.street,
+        complement: req.complement,
+        neighborhood: req.neighborhood,
+        city: req.city,
+        state: req.state,
+        postal_code: req.postal_code,
+        phone: req.phone,
+        whatsapp: req.whatsapp,
+        email: req.email,
+        website: req.website,
+        logo_path: req.logo_path,
+        contact_person: req.contact_person,
+        notes: req.notes,
+        tax_regime,
+        main_cnae: req.main_cnae,
+        certificate_path: req.certificate_path,
+        nfce_csc_id: req.nfce_csc_id,
+        nfce_csc: req.nfce_csc,
+    };
+
+    let pool = state.pool.clone();
+    let dto = tokio::task::spawn_blocking(move || {
+        pool.write(|db| {
+            let clock = SystemClock;
+            let issuer = IssuerService::new(db, &clock).save(data)?;
+            let version = auth_store::current_version_of(db.connection(), "issuer", issuer.id())?;
+            Ok(issuer_to_dto(&issuer, version))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(err.to_string()))?
+    .map_err(ApiError::from)?;
+    Ok(Json(dto))
+}
+
+fn issuer_to_dto(i: &Issuer, version: i64) -> IssuerDto {
+    let d = i.data();
+    IssuerDto {
+        id: i.id(),
+        person_type: d.person_type.as_str().to_owned(),
+        legal_name: d.legal_name.clone(),
+        trade_name: d.trade_name.clone(),
+        document: d.document.clone(),
+        state_registration: d.state_registration.clone(),
+        municipal_registration: d.municipal_registration.clone(),
+        street: d.street.clone(),
+        complement: d.complement.clone(),
+        neighborhood: d.neighborhood.clone(),
+        city: d.city.clone(),
+        state: d.state.clone(),
+        postal_code: d.postal_code.clone(),
+        phone: d.phone.clone(),
+        whatsapp: d.whatsapp.clone(),
+        email: d.email.clone(),
+        website: d.website.clone(),
+        logo_path: d.logo_path.clone(),
+        contact_person: d.contact_person.clone(),
+        notes: d.notes.clone(),
+        tax_regime: d.tax_regime.as_str().to_owned(),
+        main_cnae: d.main_cnae.clone(),
+        certificate_path: d.certificate_path.clone(),
+        nfce_csc_id: d.nfce_csc_id.clone(),
+        nfce_csc: d.nfce_csc.clone(),
+        version,
     }
 }

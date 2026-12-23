@@ -25,6 +25,10 @@ pub enum DomainError {
     InvalidTaxId,
     #[error("o documento informado não corresponde ao tipo de pessoa (CPF para pessoa física, CNPJ para jurídica)")]
     TaxIdKindMismatch,
+    #[error("UF inválida; informe a sigla com 2 letras (ex.: SP)")]
+    InvalidStateCode,
+    #[error("CEP inválido; informe 8 dígitos")]
+    InvalidPostalCode,
     #[error("telefone inválido; informe DDD e número")]
     InvalidPhone,
     #[error("informe pelo menos um telefone ou WhatsApp")]

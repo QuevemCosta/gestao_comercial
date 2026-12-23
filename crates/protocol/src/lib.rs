@@ -536,3 +536,80 @@ pub struct ReportTableDto {
     pub rows: Vec<Vec<String>>,
     pub summary: String,
 }
+
+// ---------- Emitente ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssuerDto {
+    pub id: Uuid,
+    pub person_type: String,
+    pub legal_name: String,
+    pub trade_name: String,
+    pub document: String,
+    pub state_registration: String,
+    pub municipal_registration: String,
+    pub street: String,
+    pub complement: String,
+    pub neighborhood: String,
+    pub city: String,
+    pub state: String,
+    pub postal_code: String,
+    pub phone: Option<String>,
+    pub whatsapp: Option<String>,
+    pub email: String,
+    pub website: String,
+    pub logo_path: Option<String>,
+    pub contact_person: String,
+    pub notes: String,
+    pub tax_regime: String,
+    pub main_cnae: String,
+    pub certificate_path: Option<String>,
+    pub nfce_csc_id: String,
+    pub nfce_csc: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertIssuerRequest {
+    pub person_type: String,
+    pub legal_name: String,
+    #[serde(default)]
+    pub trade_name: String,
+    pub document: String,
+    #[serde(default)]
+    pub state_registration: String,
+    #[serde(default)]
+    pub municipal_registration: String,
+    #[serde(default)]
+    pub street: String,
+    #[serde(default)]
+    pub complement: String,
+    #[serde(default)]
+    pub neighborhood: String,
+    #[serde(default)]
+    pub city: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub postal_code: String,
+    pub phone: Option<String>,
+    pub whatsapp: Option<String>,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub website: String,
+    pub logo_path: Option<String>,
+    #[serde(default)]
+    pub contact_person: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub tax_regime: String,
+    #[serde(default)]
+    pub main_cnae: String,
+    pub certificate_path: Option<String>,
+    #[serde(default)]
+    pub nfce_csc_id: String,
+    #[serde(default)]
+    pub nfce_csc: String,
+}

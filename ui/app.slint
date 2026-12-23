@@ -19,6 +19,7 @@ import { DeliverersView } from "views/deliverers.slint";
 import { DeliveriesView } from "views/deliveries.slint";
 import { StockView } from "views/stock.slint";
 import { ReportsView } from "views/reports.slint";
+import { IssuerView } from "views/issuer.slint";
 import { SettingsView } from "views/settings.slint";
 import { CashFlowView } from "views/cash_flow.slint";
 import { LoginWindow } from "views/login.slint";
@@ -429,6 +430,32 @@ export component MainWindow inherits Window {
     in-out property <[ReportRow]> report-rows: [];
 
     // ---------- Configurações ----------
+    // ---------- Emitente ----------
+    in-out property <int> issuer-person-type-index: 0;
+    in-out property <string> issuer-legal-name: "";
+    in-out property <string> issuer-trade-name: "";
+    in-out property <string> issuer-document: "";
+    in-out property <string> issuer-ie: "";
+    in-out property <string> issuer-im: "";
+    in-out property <string> issuer-street: "";
+    in-out property <string> issuer-complement: "";
+    in-out property <string> issuer-neighborhood: "";
+    in-out property <string> issuer-city: "";
+    in-out property <string> issuer-state: "";
+    in-out property <string> issuer-postal-code: "";
+    in-out property <string> issuer-phone: "";
+    in-out property <string> issuer-whatsapp: "";
+    in-out property <string> issuer-email: "";
+    in-out property <string> issuer-website: "";
+    in-out property <string> issuer-logo-path: "";
+    in-out property <string> issuer-contact-person: "";
+    in-out property <string> issuer-notes: "";
+    in-out property <int> issuer-tax-regime-index: 0;
+    in-out property <string> issuer-main-cnae: "";
+    in-out property <string> issuer-certificate-path: "";
+    in-out property <string> issuer-nfce-csc-id: "";
+    in-out property <string> issuer-nfce-csc: "";
+
     in-out property <string> settings-data-folder: "";
     in-out property <string> settings-database-file: "";
     in-out property <string> settings-backups-folder: "";
@@ -595,6 +622,10 @@ export component MainWindow inherits Window {
     callback generate-report();
     callback report-apply-period-preset(string);
     callback export-report();
+    callback load-issuer();
+    callback save-issuer();
+    callback pick-issuer-logo();
+    callback pick-issuer-certificate();
     callback create-backup();
     callback prepare-restore();
     callback switch-cash-tab(int);
@@ -1136,6 +1167,38 @@ export component MainWindow inherits Window {
                     generate-report => { root.generate-report(); }
                     report-apply-period-preset(preset) => { root.report-apply-period-preset(preset); }
                     export-report => { root.export-report(); }
+                }
+
+                if root.page == "issuer" : IssuerView {
+                    issuer-person-type-index <=> root.issuer-person-type-index;
+                    issuer-legal-name <=> root.issuer-legal-name;
+                    issuer-trade-name <=> root.issuer-trade-name;
+                    issuer-document <=> root.issuer-document;
+                    issuer-ie <=> root.issuer-ie;
+                    issuer-im <=> root.issuer-im;
+                    issuer-street <=> root.issuer-street;
+                    issuer-complement <=> root.issuer-complement;
+                    issuer-neighborhood <=> root.issuer-neighborhood;
+                    issuer-city <=> root.issuer-city;
+                    issuer-state <=> root.issuer-state;
+                    issuer-postal-code <=> root.issuer-postal-code;
+                    issuer-phone <=> root.issuer-phone;
+                    issuer-whatsapp <=> root.issuer-whatsapp;
+                    issuer-email <=> root.issuer-email;
+                    issuer-website <=> root.issuer-website;
+                    issuer-logo-path <=> root.issuer-logo-path;
+                    issuer-contact-person <=> root.issuer-contact-person;
+                    issuer-notes <=> root.issuer-notes;
+                    issuer-tax-regime-index <=> root.issuer-tax-regime-index;
+                    issuer-main-cnae <=> root.issuer-main-cnae;
+                    issuer-certificate-path <=> root.issuer-certificate-path;
+                    issuer-nfce-csc-id <=> root.issuer-nfce-csc-id;
+                    issuer-nfce-csc <=> root.issuer-nfce-csc;
+
+                    load-issuer => { root.load-issuer(); }
+                    save-issuer => { root.save-issuer(); }
+                    pick-issuer-logo => { root.pick-issuer-logo(); }
+                    pick-issuer-certificate => { root.pick-issuer-certificate(); }
                 }
 
                 if root.page == "settings" : SettingsView {

@@ -7,6 +7,7 @@ pub mod database;
 pub mod delivery_store;
 pub mod error;
 pub mod inventory_store;
+pub mod issuer_store;
 pub mod logging;
 pub mod migrations;
 pub mod rental_store;

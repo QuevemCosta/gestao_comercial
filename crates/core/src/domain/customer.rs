@@ -28,7 +28,7 @@ impl PersonType {
         }
     }
 
-    fn expected_document(self) -> TaxIdKind {
+    pub(crate) fn expected_document(self) -> TaxIdKind {
         match self {
             PersonType::Individual => TaxIdKind::Cpf,
             PersonType::Company => TaxIdKind::Cnpj,

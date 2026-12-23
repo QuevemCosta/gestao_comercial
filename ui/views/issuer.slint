@@ -1,0 +1,386 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    Theme, FormInput, FormChoice, BlockHeader, Card, SectionTitle, HelpLabel,
+    ActionButton, RefreshButton, VectorIcon
+} from "../components.slint";
+
+export component IssuerView inherits VerticalLayout {
+    in-out property <int> issuer-person-type-index: 0;
+    in-out property <string> issuer-legal-name: "";
+    in-out property <string> issuer-trade-name: "";
+    in-out property <string> issuer-document: "";
+    in-out property <string> issuer-ie: "";
+    in-out property <string> issuer-im: "";
+    in-out property <string> issuer-street: "";
+    in-out property <string> issuer-complement: "";
+    in-out property <string> issuer-neighborhood: "";
+    in-out property <string> issuer-city: "";
+    in-out property <string> issuer-state: "";
+    in-out property <string> issuer-postal-code: "";
+    in-out property <string> issuer-phone: "";
+    in-out property <string> issuer-whatsapp: "";
+    in-out property <string> issuer-email: "";
+    in-out property <string> issuer-website: "";
+    in-out property <string> issuer-logo-path: "";
+    in-out property <string> issuer-contact-person: "";
+    in-out property <string> issuer-notes: "";
+    in-out property <int> issuer-tax-regime-index: 0;
+    in-out property <string> issuer-main-cnae: "";
+    in-out property <string> issuer-certificate-path: "";
+    in-out property <string> issuer-nfce-csc-id: "";
+    in-out property <string> issuer-nfce-csc: "";
+
+    callback load-issuer();
+    callback save-issuer();
+    callback pick-issuer-logo();
+    callback pick-issuer-certificate();
+
+    vertical-stretch: 1;
+    spacing: 14px;
+
+    // ---------- Cabeçalho ----------
+    HorizontalLayout {
+        spacing: 12px;
+        vertical-stretch: 0;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: Theme.sidebar;
+            VectorIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "issuer";
+                size: 20px;
+                tint: #ffffff;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text { text: "Emitente"; font-size: 22px; font-weight: 700; color: Theme.text; }
+            Text { text: "Dados da empresa ou pessoa física que emite recibos e termos no sistema"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            RefreshButton { clicked => { root.load-issuer(); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            ActionButton { text: "Salvar Emitente"; primary: true; clicked => { root.save-issuer(); } }
+        }
+    }
+
+    Card {
+        vertical-stretch: 1;
+        ScrollView {
+            content-width: self.visible-width;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 16px;
+
+                // 1. Identificação
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "1";
+                            title: "1. Identificação";
+                            subtitle: "Permite cadastrar Pessoa Jurídica (CNPJ) ou Pessoa Física (CPF).";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                width: 240px;
+                                spacing: 5px;
+                                HelpLabel { label: "Tipo de pessoa *"; help: "Escolha Pessoa Jurídica para CNPJ ou Pessoa Física para CPF."; }
+                                FormChoice {
+                                    model: ["Pessoa Jurídica (CNPJ)", "Pessoa Física (CPF)"];
+                                    current-index <=> root.issuer-person-type-index;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel {
+                                    label: root.issuer-person-type-index == 1 ? "Nome completo *" : "Razão social *";
+                                    help: "Nome oficial do emitente que constará nos documentos.";
+                                }
+                                FormInput {
+                                    placeholder-text: root.issuer-person-type-index == 1 ? "Ex.: João da Silva" : "Ex.: Locações Exemplo Ltda";
+                                    text <=> root.issuer-legal-name;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel {
+                                    label: root.issuer-person-type-index == 1 ? "Nome comercial / Apelido" : "Nome fantasia";
+                                    help: "Nome exibido em destaque no topo dos recibos e termos.";
+                                }
+                                FormInput {
+                                    placeholder-text: "Opcional";
+                                    text <=> root.issuer-trade-name;
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel {
+                                    label: root.issuer-person-type-index == 1 ? "CPF *" : "CNPJ *";
+                                    help: "Documento validado automaticamente pelos dígitos verificadores.";
+                                }
+                                FormInput {
+                                    placeholder-text: root.issuer-person-type-index == 1 ? "000.000.000-00" : "00.000.000/0000-00";
+                                    text <=> root.issuer-document;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel {
+                                    label: "Inscrição Estadual (IE)";
+                                    help: "Informe o número da IE ou escreva \"Isento\".";
+                                }
+                                FormInput {
+                                    placeholder-text: "Isento ou número da IE";
+                                    text <=> root.issuer-ie;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel {
+                                    label: "Inscrição Municipal (IM)";
+                                    help: "Opcional, útil em alguns municípios.";
+                                }
+                                FormInput {
+                                    placeholder-text: "Opcional";
+                                    text <=> root.issuer-im;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Endereço
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "2";
+                            title: "2. Endereço";
+                            subtitle: "Endereço exibido no cabeçalho de recibos e termos de locação.";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Logradouro (rua/avenida + número)"; help: "Ex.: Av. Brasil, 500"; }
+                                FormInput { placeholder-text: "Rua/Avenida e número"; text <=> root.issuer-street; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Complemento"; help: "Sala, loja, bloco etc. (opcional)"; }
+                                FormInput { placeholder-text: "Opcional"; text <=> root.issuer-complement; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Bairro"; help: "Nome do bairro"; }
+                                FormInput { placeholder-text: "Bairro"; text <=> root.issuer-neighborhood; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Cidade"; help: "Nome da cidade"; }
+                                FormInput { placeholder-text: "Cidade"; text <=> root.issuer-city; }
+                            }
+                            VerticalLayout {
+                                width: 100px;
+                                spacing: 5px;
+                                HelpLabel { label: "UF"; help: "Sigla do estado (2 letras, ex.: SP)"; }
+                                FormInput { placeholder-text: "SP"; text <=> root.issuer-state; }
+                            }
+                            VerticalLayout {
+                                width: 160px;
+                                spacing: 5px;
+                                HelpLabel { label: "CEP"; help: "8 dígitos (ex.: 01310-100)"; }
+                                FormInput { placeholder-text: "00000-000"; text <=> root.issuer-postal-code; }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Contato
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "3";
+                            title: "3. Contato";
+                            subtitle: "Canais de atendimento do emitente.";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Telefone"; help: "Telefone fixo ou comercial com DDD"; }
+                                FormInput { placeholder-text: "(00) 0000-0000"; text <=> root.issuer-phone; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "WhatsApp / Celular"; help: "Número de celular/WhatsApp com DDD"; }
+                                FormInput { placeholder-text: "(00) 90000-0000"; text <=> root.issuer-whatsapp; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "E-mail"; help: "E-mail de contato"; }
+                                FormInput { placeholder-text: "contato@empresa.com.br"; text <=> root.issuer-email; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Site (opcional)"; help: "Endereço do site ou rede social"; }
+                                FormInput { placeholder-text: "https://..."; text <=> root.issuer-website; }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Dados extras úteis no dia a dia
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "4";
+                            title: "4. Personalização de Documentos e Extras";
+                            subtitle: "Logo e responsável exibidos em recibos e termos de responsabilidade.";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Logo (PNG, JPG, WEBP, SVG)"; help: "Imagem da logo para aparecer no topo dos recibos e termos."; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    FormInput { horizontal-stretch: 1; placeholder-text: "Nenhum arquivo selecionado"; text <=> root.issuer-logo-path; }
+                                    ActionButton { text: "Selecionar..."; clicked => { root.pick-issuer-logo(); } }
+                                    ActionButton { text: "Limpar"; clicked => { root.issuer-logo-path = ""; } }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Responsável / Contato principal"; help: "Nome do responsável que aparece na assinatura dos termos."; }
+                                FormInput { placeholder-text: "Nome do responsável"; text <=> root.issuer-contact-person; }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            HelpLabel { label: "Observações"; help: "Texto livre para anotações internas sobre o emitente."; }
+                            FormInput { placeholder-text: "Observações gerais (opcional)"; text <=> root.issuer-notes; }
+                        }
+                    }
+                }
+
+                // 5. Opcional (preparado para evolução fiscal)
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+
+                        BlockHeader {
+                            icon: "5";
+                            title: "5. Dados Fiscais (Opcional — NF-e / NFC-e)";
+                            subtitle: "Campos opcionais para futura emissão de documentos fiscais eletrônicos.";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Regime tributário"; help: "Regime tributário do emitente."; }
+                                FormChoice {
+                                    model: ["Não informado", "MEI", "Simples Nacional", "Lucro Presumido", "Lucro Real", "Isento"];
+                                    current-index <=> root.issuer-tax-regime-index;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "CNAE principal"; help: "Código CNAE da atividade principal (ex.: 7739-0/03)."; }
+                                FormInput { placeholder-text: "0000-0/00"; text <=> root.issuer-main-cnae; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 5px;
+                                HelpLabel { label: "Certificado Digital A1 (.pfx / .p12)"; help: "Arquivo do certificado digital para futura emissão de NF-e/NFC-e."; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    FormInput { horizontal-stretch: 1; placeholder-text: "Opcional"; text <=> root.issuer-certificate-path; }
+                                    ActionButton { text: "Selecionar..."; clicked => { root.pick-issuer-certificate(); } }
+                                    ActionButton { text: "Limpar"; clicked => { root.issuer-certificate-path = ""; } }
+                                }
+                            }
+                            VerticalLayout {
+                                width: 140px;
+                                spacing: 5px;
+                                HelpLabel { label: "ID do CSC (NFC-e)"; help: "Identificador do Código de Segurança do Contribuinte."; }
+                                FormInput { placeholder-text: "Ex.: 000001"; text <=> root.issuer-nfce-csc-id; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 5px;
+                                HelpLabel { label: "Código CSC (NFC-e)"; help: "Token CSC fornecido pela SEFAZ."; }
+                                FormInput { placeholder-text: "Opcional"; text <=> root.issuer-nfce-csc; }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; }
+                    ActionButton { text: "Salvar Dados do Emitente"; primary: true; clicked => { root.save-issuer(); } }
+                }
+            }
+        }
+    }
+}

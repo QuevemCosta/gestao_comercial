@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::application::clock::Clock;
 use crate::application::deliveries::{Deliveries, NewDeliveryInput};
+use crate::application::issuer::IssuerService;
 use crate::application::orders::Orders;
 use crate::application::rentals::{Rentals, RentalLineInput, ReturnLineInput};
 use crate::application::sales::Sales;
@@ -23,6 +24,7 @@ use crate::domain::sale::SaleStatus;
 use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 use crate::presentation::format::{parse_int, parse_money, plain_money};
+use crate::presentation::receipt::IssuerPrintInfo;
 use crate::presentation::rental_term::{self, RentalTermData, RentalTermItem};
 use crate::presentation::{
     BalanceRow, CalendarDay, DashCard, DelivererRow, DeliveryRow, DraftLineRow, PaymentRow,
@@ -743,8 +745,15 @@ impl Controller {
             .filter(|dir| !dir.as_os_str().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        let path =
-            rental_term::print_rental_term_in_browser(&data, &base_dir, "Gestão Comercial")?;
+        let issuer = IssuerService::new(&mut self.db, &self.clock)
+            .get()
+            .map_err(msg)?;
+        let issuer_info = IssuerPrintInfo::from_issuer(issuer.as_ref());
+        let path = rental_term::print_rental_term_with_issuer_in_browser(
+            &data,
+            &base_dir,
+            &issuer_info,
+        )?;
         Ok(format!(
             "Termo de responsabilidade da locação {} aberto para impressão ({}).",
             data.rental_number,

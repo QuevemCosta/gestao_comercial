@@ -5,9 +5,143 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::application::pdv::ReceiptData;
+use crate::domain::customer::PersonType;
+use crate::domain::issuer::Issuer;
 use crate::domain::payment::PaymentMethod;
 use crate::domain::sale::SaleStatus;
 use crate::domain::value_objects::Money;
+
+/// Dados do emitente formatados para exibição em recibos e termos.
+#[derive(Debug, Clone, Default)]
+pub struct IssuerPrintInfo {
+    pub display_name: String,
+    pub legal_name: String,
+    pub document_line: String,
+    pub ie_im_line: String,
+    pub address: String,
+    pub contact_line: String,
+    pub contact_person: String,
+    pub logo_data_uri: Option<String>,
+}
+
+impl IssuerPrintInfo {
+    pub fn with_name(store_name: &str) -> Self {
+        let name = if store_name.trim().is_empty() {
+            "Gestão Comercial".to_owned()
+        } else {
+            store_name.trim().to_owned()
+        };
+        Self {
+            display_name: name,
+            ..Self::default()
+        }
+    }
+
+    pub fn from_issuer(issuer: Option<&Issuer>) -> Self {
+        let Some(issuer) = issuer else {
+            return Self::with_name("Gestão Comercial");
+        };
+        let d = issuer.data();
+        let display_name = issuer.display_name().to_owned();
+        let legal_name = if d.legal_name != display_name {
+            d.legal_name.clone()
+        } else {
+            String::new()
+        };
+        let doc_formatted = super::rental_term::format_tax_id(&d.document);
+        let doc_prefix = match d.person_type {
+            PersonType::Individual => "CPF",
+            PersonType::Company => "CNPJ",
+        };
+        let document_line = if doc_formatted.is_empty() {
+            String::new()
+        } else {
+            format!("{doc_prefix}: {doc_formatted}")
+        };
+
+        let mut ie_im = Vec::new();
+        if !d.state_registration.is_empty() {
+            ie_im.push(format!("IE: {}", d.state_registration));
+        }
+        if !d.municipal_registration.is_empty() {
+            ie_im.push(format!("IM: {}", d.municipal_registration));
+        }
+
+        let mut contacts = Vec::new();
+        if let Some(p) = d.phone.as_deref().filter(|s| !s.is_empty()) {
+            contacts.push(format!("Tel.: {p}"));
+        }
+        if let Some(w) = d.whatsapp.as_deref().filter(|s| !s.is_empty()) {
+            contacts.push(format!("WhatsApp: {w}"));
+        }
+        if !d.email.is_empty() {
+            contacts.push(d.email.clone());
+        }
+        if !d.website.is_empty() {
+            contacts.push(d.website.clone());
+        }
+
+        let logo_data_uri = d
+            .logo_path
+            .as_deref()
+            .and_then(|p| load_image_data_uri(Path::new(p)));
+
+        Self {
+            display_name,
+            legal_name,
+            document_line,
+            ie_im_line: ie_im.join(" • "),
+            address: issuer.formatted_address().unwrap_or_default(),
+            contact_line: contacts.join(" • "),
+            contact_person: d.contact_person.clone(),
+            logo_data_uri,
+        }
+    }
+}
+
+fn load_image_data_uri(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)?;
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    };
+    Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
 
 /// Gera uma representação em texto (42 colunas) ideal para pré-visualização no PDV
 /// ou envio para impressoras térmicas de texto.
@@ -126,11 +260,37 @@ pub fn format_receipt_text(receipt: &ReceiptData, store_name: &str) -> String {
 
 /// Gera HTML formatado para impressão em bobina térmica 80mm ou folha A4.
 pub fn format_receipt_html(receipt: &ReceiptData, store_name: &str) -> String {
-    let title = if store_name.trim().is_empty() {
+    let issuer = IssuerPrintInfo::with_name(store_name);
+    format_receipt_html_with_issuer(receipt, &issuer)
+}
+
+/// Gera HTML formatado para impressão usando os dados completos do emitente.
+pub fn format_receipt_html_with_issuer(
+    receipt: &ReceiptData,
+    issuer: &IssuerPrintInfo,
+) -> String {
+    let title = if issuer.display_name.trim().is_empty() {
         "Gestão Comercial"
     } else {
-        store_name.trim()
+        issuer.display_name.trim()
     };
+    let logo_html = issuer
+        .logo_data_uri
+        .as_deref()
+        .map(|uri| format!("<img src=\"{uri}\" alt=\"Logo\" style=\"max-width:120px;max-height:56px;margin-bottom:6px;\">"))
+        .unwrap_or_default();
+    let issuer_meta = [
+        issuer.legal_name.as_str(),
+        issuer.document_line.as_str(),
+        issuer.ie_im_line.as_str(),
+        issuer.address.as_str(),
+        issuer.contact_line.as_str(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .map(|s| format!("<div class=\"muted\">{}</div>", escape_html(s)))
+    .collect::<Vec<_>>()
+    .join("");
 
     let mut items_html = String::new();
     for item in &receipt.items {
@@ -282,8 +442,10 @@ pub fn format_receipt_html(receipt: &ReceiptData, store_name: &str) -> String {
   </div>
   <div class="receipt">
     <div class="center">
+      {logo_html}
       <h1>{title}</h1>
-      <div class="muted">Comprovante de Venda <strong>{sale_number}</strong></div>
+      {issuer_meta}
+      <div class="muted" style="margin-top:4px;">Comprovante de Venda <strong>{sale_number}</strong></div>
       <div class="muted">{issued_at} • {status}</div>
     </div>
     <hr>
@@ -314,6 +476,8 @@ pub fn format_receipt_html(receipt: &ReceiptData, store_name: &str) -> String {
 "#,
         sale_number = escape_html(&receipt.sale_number),
         title = escape_html(title),
+        logo_html = logo_html,
+        issuer_meta = issuer_meta,
         issued_at = receipt.issued_at.format("%d/%m/%Y %H:%M"),
         status = escape_html(sale_status_label(receipt.status)),
         customer_name = escape_html(&receipt.customer_name),
@@ -337,6 +501,16 @@ pub fn save_receipt_html(
     base_dir: &Path,
     store_name: &str,
 ) -> Result<PathBuf, String> {
+    let issuer = IssuerPrintInfo::with_name(store_name);
+    save_receipt_html_with_issuer(receipt, base_dir, &issuer)
+}
+
+/// Salva o recibo em `<base_dir>/recibos/recibo_<numero>.html` usando os dados do emitente.
+pub fn save_receipt_html_with_issuer(
+    receipt: &ReceiptData,
+    base_dir: &Path,
+    issuer: &IssuerPrintInfo,
+) -> Result<PathBuf, String> {
     let dir = base_dir.join("recibos");
     fs::create_dir_all(&dir).map_err(|err| format!("falha ao criar pasta de recibos: {err}"))?;
     let safe_number: String = receipt
@@ -345,7 +519,7 @@ pub fn save_receipt_html(
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
         .collect();
     let path = dir.join(format!("recibo_{safe_number}.html"));
-    let html = format_receipt_html(receipt, store_name);
+    let html = format_receipt_html_with_issuer(receipt, issuer);
     fs::write(&path, html).map_err(|err| format!("falha ao gravar recibo: {err}"))?;
     Ok(path)
 }
@@ -357,6 +531,17 @@ pub fn print_receipt_in_browser(
     store_name: &str,
 ) -> Result<PathBuf, String> {
     let path = save_receipt_html(receipt, base_dir, store_name)?;
+    open_path_in_os(&path)?;
+    Ok(path)
+}
+
+/// Salva o recibo com dados do emitente e abre no navegador para impressão.
+pub fn print_receipt_with_issuer_in_browser(
+    receipt: &ReceiptData,
+    base_dir: &Path,
+    issuer: &IssuerPrintInfo,
+) -> Result<PathBuf, String> {
+    let path = save_receipt_html_with_issuer(receipt, base_dir, issuer)?;
     open_path_in_os(&path)?;
     Ok(path)
 }

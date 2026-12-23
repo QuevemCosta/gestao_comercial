@@ -513,6 +513,7 @@ export component VectorIcon inherits Rectangle {
             : root.name == "deliveries" ? "M 2 6 H 14 V 16 H 2 Z M 14 9 H 18.5 L 21 12 V 16 H 14 Z M 6.5 18 A 2 2 0 1 0 6.5 14 A 2 2 0 1 0 6.5 18 M 17.5 18 A 2 2 0 1 0 17.5 14 A 2 2 0 1 0 17.5 18"
             : root.name == "deliverers" ? "M 15 21 V 19 C 15 16.8 13.2 15 11 15 H 5 C 2.8 15 1 16.8 1 19 V 21 M 8 11 A 4 4 0 1 0 8 3 A 4 4 0 1 0 8 11 M 17 11 L 19 13 L 23 9"
             : root.name == "reports" ? "M 4 20 H 20 M 6 16 V 11 M 12 16 V 6 M 18 16 V 9"
+            : root.name == "issuer" ? "M 4 21 V 5 H 14 V 21 M 14 10 H 20 V 21 M 2 21 H 22 M 8 9 H 10 M 8 13 H 10 M 8 17 H 10 M 16.5 14 H 17.5 M 16.5 17 H 17.5"
             : root.name == "settings" ? "M 12 15 A 3 3 0 1 0 12 9 A 3 3 0 1 0 12 15 M 12 3 V 5 M 12 19 V 21 M 4.9 4.9 L 6.3 6.3 M 17.7 17.7 L 19.1 19.1 M 3 12 H 5 M 19 12 H 21 M 4.9 19.1 L 6.3 17.7 M 17.7 6.3 L 19.1 4.9"
             : root.name == "refresh" ? "M 20 12 A 8 8 0 1 1 17.6 6.3 M 20 4 V 9 H 15"
             : root.name == "clock" ? "M 12 21 A 9 9 0 1 0 12 3 A 9 9 0 1 0 12 21 M 12 7 V 12 L 15 14"
@@ -1450,6 +1451,7 @@ export component Sidebar inherits Rectangle {
                 Rectangle { height: 10px; }
 
                 GroupLabel { text: "SISTEMA"; }
+                NavItem { icon: "issuer"; label: "Emitente"; active: root.active-page == "issuer"; clicked => { root.navigate("issuer"); } }
                 NavItem { icon: "reports"; label: "Relatórios"; active: root.active-page == "reports"; clicked => { root.navigate("reports"); } }
                 NavItem { icon: "settings"; label: "Configurações"; active: root.active-page == "settings"; clicked => { root.navigate("settings"); } }
             }

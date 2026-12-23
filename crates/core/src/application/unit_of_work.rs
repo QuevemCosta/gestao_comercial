@@ -2,8 +2,8 @@ use crate::domain::report_repository::ReportRepository;
 use crate::domain::repositories::{
     AuditRepository, CashAccountRepository, CashCategoryRepository, CashMovementRepository,
     CategoryRepository, CustomerRepository, DelivererRepository, DeliveryRepository,
-    OrderRepository, PaymentRepository, ProductRepository, RentalItemRepository, RentalRepository,
-    SaleRepository, SequenceRepository, StockRepository,
+    IssuerRepository, OrderRepository, PaymentRepository, ProductRepository, RentalItemRepository,
+    RentalRepository, SaleRepository, SequenceRepository, StockRepository,
 };
 
 use super::error::AppError;
@@ -28,6 +28,7 @@ pub trait UnitOfWork:
     + CashAccountRepository
     + CashCategoryRepository
     + CashMovementRepository
+    + IssuerRepository
 {
     fn commit(self: Box<Self>) -> Result<(), AppError>;
 }

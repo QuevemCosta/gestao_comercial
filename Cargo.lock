@@ -1877,6 +1877,7 @@ dependencies = [
  "gestao-comercial-core",
  "gestao-comercial-protocol",
  "reqwest",
+ "rfd",
  "rusqlite",
  "serde",
  "serde_json",

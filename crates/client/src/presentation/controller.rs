@@ -37,6 +37,7 @@ use super::{
 };
 pub mod cash_flow;
 pub mod dashboard;
+pub mod issuer;
 pub mod logistics;
 pub mod pdv;
 pub mod reports;

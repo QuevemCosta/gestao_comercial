@@ -12,6 +12,7 @@ use super::delivery::{
     Delivery, DeliveryAssignment, DeliveryHistory, DeliveryStatus, ScheduleEntry, StatusChange,
 };
 use super::errors::RepositoryError;
+use super::issuer::Issuer;
 use super::order::{Order, OrderStatus};
 use super::payment::Payment;
 use super::product::Product;
@@ -239,4 +240,9 @@ pub trait CashMovementRepository {
         filter: &CashMovementFilter,
     ) -> Result<Vec<CashMovement>, RepositoryError>;
     fn account_movement_totals(&self) -> Result<Vec<AccountMovementTotals>, RepositoryError>;
+}
+
+pub trait IssuerRepository {
+    fn load_issuer(&self) -> Result<Option<Issuer>, RepositoryError>;
+    fn save_issuer(&mut self, issuer: &Issuer) -> Result<(), RepositoryError>;
 }

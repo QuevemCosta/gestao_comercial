@@ -4,6 +4,7 @@ pub mod clock;
 pub mod customers;
 pub mod deliveries;
 pub mod error;
+pub mod issuer;
 pub mod orders;
 pub mod pdv;
 pub mod rentals;
