@@ -9,6 +9,7 @@ pub mod controller;
 pub mod format;
 pub mod login;
 pub mod receipt;
+pub mod rental_term;
 
 slint::include_modules!();
 

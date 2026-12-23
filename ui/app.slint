@@ -573,6 +573,7 @@ export component MainWindow inherits Window {
     callback rental-register-return();
     callback rental-return-all-good();
     callback rental-pay();
+    callback rental-print-term();
     callback refresh-deliverers();
     callback new-deliverer();
     callback select-deliverer(string);
@@ -1031,6 +1032,7 @@ export component MainWindow inherits Window {
                     rental-register-return => { root.rental-register-return(); }
                     rental-return-all-good => { root.rental-return-all-good(); }
                     rental-pay => { root.rental-pay(); }
+                    rental-print-term => { root.rental-print-term(); }
                 }
 
                 if root.page == "deliverers" : DeliverersView {

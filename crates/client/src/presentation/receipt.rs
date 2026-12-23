@@ -361,7 +361,7 @@ pub fn print_receipt_in_browser(
     Ok(path)
 }
 
-fn open_path_in_os(path: &Path) -> Result<(), String> {
+pub(crate) fn open_path_in_os(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let target = path.to_string_lossy().to_string();
@@ -404,7 +404,7 @@ fn sale_status_label(status: SaleStatus) -> &'static str {
     }
 }
 
-fn escape_html(raw: &str) -> String {
+pub(crate) fn escape_html(raw: &str) -> String {
     raw.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

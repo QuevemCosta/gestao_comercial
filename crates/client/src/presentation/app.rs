@@ -1911,6 +1911,20 @@ fn wire_rentals(ui: &MainWindow, controller: &Rc<RefCell<Controller>>) {
         }
         report(&ui, &c, outcome);
     });
+
+    let weak = ui.as_weak();
+    let c = Rc::clone(controller);
+    ui.on_rental_print_term(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let id = ui.get_rental_id();
+        if id.is_empty() {
+            return;
+        }
+        match c.borrow_mut().print_rental_term(id.as_str()) {
+            Ok(msg) => show_message(&ui, &msg, false),
+            Err(error) => show_message(&ui, &error, true),
+        }
+    });
 }
 
 // ---------- Entregadores ----------

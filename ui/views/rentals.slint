@@ -85,6 +85,7 @@ export component RentalsView inherits VerticalLayout {
     callback rental-register-return();
     callback rental-return-all-good();
     callback rental-pay();
+    callback rental-print-term();
 
     vertical-stretch: 1;
     spacing: 14px;
@@ -1192,6 +1193,21 @@ export component RentalsView inherits VerticalLayout {
                                     }
                                     Text {
                                         text: "Registra devolução total sem avarias e encerra a locação";
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    PanelButton {
+                                        text: "Imprimir Termo de Responsabilidade";
+                                        clicked => { root.rental-print-term(); }
+                                    }
+                                    Text {
+                                        text: "Gera o termo A4 para assinatura do cliente";
                                         font-size: 11px;
                                         color: Theme.text-muted;
                                         horizontal-alignment: center;

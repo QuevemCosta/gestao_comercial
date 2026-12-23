@@ -2,11 +2,13 @@
 //! ações e consultas dessas áreas, sempre por meio dos casos de uso.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime};
 use slint::SharedString;
 use uuid::Uuid;
 
+use crate::application::clock::Clock;
 use crate::application::deliveries::{Deliveries, NewDeliveryInput};
 use crate::application::orders::Orders;
 use crate::application::rentals::{Rentals, RentalLineInput, ReturnLineInput};
@@ -21,6 +23,7 @@ use crate::domain::sale::SaleStatus;
 use crate::domain::text::search_key;
 use crate::domain::value_objects::Money;
 use crate::presentation::format::{parse_int, parse_money, plain_money};
+use crate::presentation::rental_term::{self, RentalTermData, RentalTermItem};
 use crate::presentation::{
     BalanceRow, CalendarDay, DashCard, DelivererRow, DeliveryRow, DraftLineRow, PaymentRow,
     RentalItemRow, RentalLineRow, RentalRow,
@@ -653,6 +656,100 @@ impl Controller {
             )
             .map_err(msg)?;
         Ok("Pagamento registrado e lançado no fluxo de caixa.".to_owned())
+    }
+
+    /// Monta os dados estruturados do Termo de Responsabilidade de uma locação.
+    pub fn rental_term_data(&mut self, rental_id: &str) -> Result<RentalTermData, String> {
+        self.load_lookups()?;
+        let id = parse_id(rental_id)?;
+        let summary = Rentals::new(&mut self.db, &self.clock)
+            .summary(id)
+            .map_err(msg)?;
+        let items_catalog = self.all_rental_items()?;
+        let rental = &summary.rental;
+
+        let customer = self
+            .customers
+            .iter()
+            .find(|c| c.id() == rental.customer_id());
+
+        let customer_name = customer
+            .map(|c| c.data().name.clone())
+            .unwrap_or_else(|| "Cliente não identificado".to_owned());
+        let customer_document = customer.and_then(|c| c.data().document.clone());
+        let customer_phone =
+            customer.and_then(|c| c.data().phone.clone().or_else(|| c.data().whatsapp.clone()));
+        let customer_address = customer.and_then(|c| {
+            c.data()
+                .address
+                .as_ref()
+                .map(|a| format!("{}, {} — {}", a.street(), a.neighborhood(), a.city()))
+        });
+
+        let items = rental
+            .lines()
+            .iter()
+            .map(|line| {
+                let catalog_item = items_catalog
+                    .iter()
+                    .find(|item| item.id() == line.rental_item_id());
+                let name = catalog_item
+                    .map(|item| item.data().name.clone())
+                    .unwrap_or_else(|| "Item de locação".to_owned());
+                let description = catalog_item
+                    .map(|item| item.data().description.clone())
+                    .unwrap_or_default();
+                let line_total = line.gross().map_err(msg)?;
+                Ok(RentalTermItem {
+                    name,
+                    description,
+                    quantity: line.quantity(),
+                    unit_price: line.unit_price(),
+                    line_total,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+
+        let subtotal = rental.gross_total().map_err(msg)?;
+        let period = rental.period();
+
+        Ok(RentalTermData {
+            rental_number: rental.number().to_owned(),
+            status_label: rental_status_text(rental.status(), summary.late).to_owned(),
+            issued_at: self.clock.now(),
+            period_start: period.start(),
+            period_end: period.end(),
+            picked_up_at: rental.picked_up_at(),
+            customer_name,
+            customer_document,
+            customer_phone,
+            customer_address,
+            items,
+            subtotal,
+            discount: rental.discount(),
+            total: summary.total,
+            paid: summary.received,
+            balance: summary.balance,
+        })
+    }
+
+    /// Gera o Termo de Responsabilidade em HTML (A4) e abre no navegador padrão para impressão.
+    pub fn print_rental_term(&mut self, rental_id: &str) -> Result<String, String> {
+        let data = self.rental_term_data(rental_id)?;
+        let base_dir = self
+            .config
+            .database_path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let path =
+            rental_term::print_rental_term_in_browser(&data, &base_dir, "Gestão Comercial")?;
+        Ok(format!(
+            "Termo de responsabilidade da locação {} aberto para impressão ({}).",
+            data.rental_number,
+            path.display()
+        ))
     }
 
     // ----- Entregadores -----

@@ -17,7 +17,7 @@ Centraliza a operação de empresas que atuam com **venda de produtos** e **loca
 - **Pedidos**: rascunhos editáveis com origem (*WhatsApp*, *Presencial*, *Outro*), modalidade (*Entrega* ou *Retirada*), descontos por item e no pedido, e confirmação atômica em venda.
 - **Vendas e Pagamentos**: numeração sequencial anual (`V-AAAA-NNNN`), baixa automática de estoque na confirmação, estorno automático de estoque no cancelamento, separação entre estado operacional e financeiro, e suporte a pagamentos parciais ou integrais em *Dinheiro*, *PIX*, *Cartão de crédito* e *Cartão de débito* (com lançamento automático no Fluxo de Caixa).
 - **Fluxo de Caixa**: gestão de contas financeiras (*Caixa*, *Banco*, *PIX*) com saldo inicial e saldo atual, categorias de receita e despesa pré-cadastradas e personalizáveis, lançamentos imutáveis de entrada, saída e transferência (dois movimentos vinculados), integração automática com pagamentos de vendas e locações, extrato filtrável com exportação CSV, resumo por dia/semana/mês e projeção simples com valores a receber.
-- **Locações e Itens de Locação**: numeração anual (`L-AAAA-NNNN`), controle de disponibilidade por intervalo `[retirada, devolução)` (locações ativas atrasadas mantêm os itens comprometidos até a devolução), devoluções parciais ou totais com registro de itens devolvidos, danificados e perdidos, entradas/baixas auditadas do acervo e pagamentos próprios.
+- **Locações e Itens de Locação**: numeração anual (`L-AAAA-NNNN`), controle de disponibilidade por intervalo `[retirada, devolução)` (locações ativas atrasadas mantêm os itens comprometidos até a devolução), devoluções parciais ou totais com registro de itens devolvidos, danificados e perdidos, entradas/baixas auditadas do acervo, pagamentos próprios e **impressão do Termo de Responsabilidade de Locação** em formato A4 para assinatura do cliente (detalhes dos itens, período, compromisso de devolução nas mesmas condições e ciência de ressarcimento em caso de danos ou extravio).
 - **Entregas e Entregadores**: cadastro de entregadores (com CPF opcional validado), criação de entregas a partir de pedidos confirmados, agendamento e reagendamento com histórico imutável, atribuição/reatribuição de entregadores com histórico, agenda diária e semanal, painel com 9 indicadores logísticos e integração com cancelamento de vendas.
 - **Multi-Usuário, Segurança e Concorrência**:
   - Autenticação com senha protegida por **Argon2** e sessões por token Bearer (hash SHA-256 no banco).
@@ -121,6 +121,7 @@ Dentro da pasta de dados ativa (`<DADOS>`), são mantidos os seguintes arquivos:
 | Logs diários | `<DADOS>\logs\gestao_comercial.log.AAAA-MM-DD` |
 | Backups (manuais e automáticos) | `<DADOS>\backups\` |
 | Exportações de relatórios (CSV) | `<DADOS>\exportacoes\` |
+| Recibos de venda e termos de locação (HTML) | `<DADOS>\recibos\` e `<DADOS>\termos\` |
 
 ---
 

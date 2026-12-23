@@ -428,11 +428,11 @@ export component CashFlowView inherits VerticalLayout {
                         padding-right: 12px;
                         spacing: 8px;
                         Text { text: "Data"; width: 120px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { text: "Conta"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { text: "Categoria"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { text: "Tipo"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { text: "Origem"; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { text: "Descrição"; horizontal-stretch: 2; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Conta"; width: 145px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                        Text { text: "Categoria"; width: 145px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                        Text { text: "Tipo"; width: 165px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Origem"; width: 135px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Descrição"; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                         Text { text: "Valor"; width: 115px; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                     }
                 }
@@ -449,15 +449,18 @@ export component CashFlowView inherits VerticalLayout {
                                 padding-right: 12px;
                                 spacing: 8px;
                                 Text { text: row.occurred; width: 120px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
-                                Text { text: row.account; horizontal-stretch: 1; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; overflow: elide; }
-                                Text { text: row.category; horizontal-stretch: 1; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.account; width: 145px; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.category; width: 145px; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; }
                                 VerticalLayout {
-                                    horizontal-stretch: 1;
+                                    width: 165px;
                                     alignment: center;
-                                    StatusBadge { text: row.kind; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        StatusBadge { text: row.kind; }
+                                    }
                                 }
-                                Text { text: row.origin; horizontal-stretch: 1; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
-                                Text { text: row.description; horizontal-stretch: 2; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.origin; width: 135px; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.description; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; }
                                 Text {
                                     text: row.amount;
                                     width: 115px;
